@@ -1,3 +1,43 @@
 fields @log
 | filter @message like /Started SF1|Sent case|guardrail completed|classified as|identifiers:|RuntimeError|EXPORT_SUCCESS|EXPORT_FAILED/
 | stats count(*) as n by @log
+
+
+Run this on the intake-agents log group, with a time range of 3 hours or more.
+
+1. Count by request type (payment status vs everything else)
+
+
+fields @message
+| filter @message like /classified as/
+| parse @message "classified as * (" as request_type
+| stats count(*) as n by request_type
+| sort n desc
+This gives one row per type: PAYMENT_STATUS_REQUEST, REMITTANCE_ADVICE_REQUEST, INVOICE_DISPUTE and so on. Add up the first two for "payment status", and the rest is "non-payment-status".
+
+2. How many were actually investigated
+
+
+fields @message
+| filter @message like /identifiers:/
+| stats count(*) as investigated
+This should match the exporter count (27 in your last run).
+
+3. Both in one result (a total, and how many were investigated)
+
+
+fields @message
+| filter @message like /classified as|identifiers:/
+| stats count(*) as n by (@message like /identifiers:/) as investigated
+I'm not sure this grouping form works in Logs Insights. If it errors, use queries 1 and 2.
+
+How to read them
+
+Query 1 counts by classification. The investigated count (query 2) can be smaller than the payment-status total, because a mail also needs confidence 4 or more and no bank-detail change. If the two don't match, the difference is mails that were classified as payment status but sent to a person.
+If query 1 returns nothing, widen the time range. Short ranges often return empty.
+To see the 3 mails that were not investigated, with their case IDs, use:
+
+
+fields @timestamp, @message
+| filter @message like /classified as/ and @message not like /PAYMENT_STATUS_REQUEST|REMITTANCE_ADVICE_REQUEST/
+| sort @timestamp desc
