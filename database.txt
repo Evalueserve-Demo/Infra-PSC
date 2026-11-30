@@ -1,0 +1,414 @@
+=========================================================
+BOEING PSC - DATABASE CONNECTIVITY AND SETUP
+=========================================================
+
+EC2 Private IP : 10.155.30.147
+AWS Region     : us-gov-west-1
+Database       : Aurora PostgreSQL
+Application User : integ_app
+Database Schema  : ps
+
+Execute each step individually.
+Do not execute all commands together.
+
+=========================================================
+STEP 1 - VERIFY EC2 LOGIN
+=========================================================
+
+whoami
+
+hostname
+
+hostname -I
+
+cat /etc/os-release
+
+=========================================================
+STEP 2 - VERIFY POSTGRESQL CLIENT
+=========================================================
+
+psql --version
+
+If PostgreSQL client is not installed:
+
+sudo dnf install -y postgresql
+
+Verify again:
+
+psql --version
+
+=========================================================
+STEP 3 - COLLECT DATABASE DETAILS
+=========================================================
+
+AWS Console -> RDS -> Databases
+
+Collect the following details:
+
+1. Aurora Writer Endpoint
+2. Database Name
+3. Master Username
+4. Master Credentials Secret ARN
+5. Database Port
+
+AWS Console -> RDS -> Proxies
+
+Collect:
+
+1. RDS Proxy Endpoint
+2. RDS Proxy ARN
+3. Authentication configuration
+4. Application Credentials Secret ARN
+
+=========================================================
+STEP 4 - VERIFY DATABASE DNS RESOLUTION
+=========================================================
+
+getent hosts <AURORA_WRITER_ENDPOINT>
+
+getent hosts <RDS_PROXY_ENDPOINT>
+
+=========================================================
+STEP 5 - VERIFY DATABASE PORT CONNECTIVITY
+=========================================================
+
+nc -vz -w 5 <AURORA_WRITER_ENDPOINT> 5432
+
+nc -vz -w 5 <RDS_PROXY_ENDPOINT> 5432
+
+If nc is unavailable, use:
+
+timeout 5 bash -c 'echo > /dev/tcp/<AURORA_WRITER_ENDPOINT>/5432'
+
+timeout 5 bash -c 'echo > /dev/tcp/<RDS_PROXY_ENDPOINT>/5432'
+
+=========================================================
+STEP 6 - VERIFY AWS CLI
+=========================================================
+
+aws --version
+
+aws sts get-caller-identity --region us-gov-west-1
+
+Verify that EC2 is using the expected instance IAM role.
+
+Do not configure personal AWS access keys.
+
+=========================================================
+STEP 7 - VERIFY MASTER SECRET ACCESS
+=========================================================
+
+aws secretsmanager get-secret-value \
+  --secret-id "<MASTER_SECRET_ARN>" \
+  --region us-gov-west-1 \
+  --query ARN \
+  --output text
+
+If AccessDenied occurs, contact the authorized
+Boeing database administrator.
+
+Obtain the master password through an approved
+secure process.
+
+Do not copy passwords into Git, Teams or logs.
+
+=========================================================
+STEP 8 - CONNECT TO AURORA POSTGRESQL
+=========================================================
+
+psql "host=<AURORA_WRITER_ENDPOINT> port=5432 user=<MASTER_USERNAME> dbname=postgres sslmode=require connect_timeout=10"
+
+Enter the master password when prompted.
+
+For production, use sslmode=verify-full with
+the approved RDS CA certificate.
+
+=========================================================
+STEP 9 - VERIFY EXISTING DATABASES AND USERS
+=========================================================
+
+Execute inside PostgreSQL:
+
+\conninfo
+
+\l
+
+\du
+
+SELECT current_user;
+
+SELECT current_database();
+
+SELECT version();
+
+=========================================================
+STEP 10 - CONNECT TO APPLICATION DATABASE
+=========================================================
+
+\c <APPLICATION_DATABASE_NAME>
+
+\dn
+
+\dt ps.*
+
+\du integ_app
+
+SELECT schema_name
+FROM information_schema.schemata
+WHERE schema_name = 'ps';
+
+=========================================================
+STEP 11 - VERIFY EXISTING TABLES
+=========================================================
+
+SELECT table_name
+FROM information_schema.tables
+WHERE table_schema = 'ps'
+ORDER BY table_name;
+
+SELECT to_regclass('ps.ingestion_checkpoint');
+
+Do not recreate existing tables.
+
+=========================================================
+STEP 12 - DEPLOY ORIGINAL DBA SCHEMA
+=========================================================
+
+Only proceed if the schema is missing and the
+DBA has approved its deployment.
+
+Original DBA file:
+
+schema_ps.sql
+
+Exit PostgreSQL:
+
+\q
+
+Transfer the original SQL file to EC2 using
+an approved file transfer method.
+
+Review the SQL file before execution.
+
+Execute:
+
+psql "host=<AURORA_WRITER_ENDPOINT> port=5432 user=<MASTER_USERNAME> dbname=<APPLICATION_DATABASE_NAME> sslmode=require" -v ON_ERROR_STOP=1 -f schema_ps.sql
+
+Do not modify the original DBA schema.
+
+=========================================================
+STEP 13 - VERIFY APPLICATION DATABASE USER
+=========================================================
+
+Connect to the application database again.
+
+SELECT rolname, rolcanlogin
+FROM pg_roles
+WHERE rolname = 'integ_app';
+
+If the user already exists, do not recreate it.
+
+If the user is missing, create it only after
+DBA approval:
+
+CREATE ROLE integ_app LOGIN;
+
+Set the password securely:
+
+\password integ_app
+
+=========================================================
+STEP 14 - APPLICATION DATABASE PERMISSIONS
+=========================================================
+
+Review existing permissions:
+
+\dn+ ps
+
+\dp ps.*
+
+\du integ_app
+
+Grant only the permissions required by the
+application and approved by the DBA.
+
+Required permissions may include:
+
+- CONNECT on application database
+- USAGE on ps schema
+- SELECT on required tables
+- INSERT on required tables
+- UPDATE on required tables
+- DELETE where explicitly required
+- Sequence permissions where required
+
+Finalize exact GRANT statements after reviewing
+the original DBA schema and application queries.
+
+=========================================================
+STEP 15 - VERIFY APPLICATION USER LOGIN
+=========================================================
+
+Exit the master database session:
+
+\q
+
+Connect directly to Aurora using application user:
+
+psql "host=<AURORA_WRITER_ENDPOINT> port=5432 user=integ_app dbname=<APPLICATION_DATABASE_NAME> sslmode=require"
+
+Enter the application password when prompted.
+
+SELECT current_user;
+
+SELECT current_database();
+
+\dt ps.*
+
+\q
+
+=========================================================
+STEP 16 - UPDATE APPLICATION SECRET
+=========================================================
+
+AWS Console -> Secrets Manager
+
+Identify the secret associated with RDS Proxy.
+
+The secret must contain matching credentials:
+
+{
+  "username": "integ_app",
+  "password": "<APPLICATION_DB_PASSWORD>"
+}
+
+Preserve any other required existing secret fields.
+
+Use the approved Secrets Manager update process.
+
+Do not commit the password into Terraform or Git.
+
+=========================================================
+STEP 17 - VERIFY RDS PROXY
+=========================================================
+
+AWS Console -> RDS -> Proxies
+
+Verify:
+
+1. Proxy Status = Available
+2. Target Health = Available
+3. Correct application secret association
+4. IAM Authentication configuration
+5. TLS requirement
+6. Security Group configuration
+7. Application user credentials
+
+For standard IAM authentication through RDS Proxy,
+the proxy uses database credentials from the secret.
+
+Do not grant rds_iam to integ_app without reviewing
+the configured proxy authentication mode.
+
+=========================================================
+STEP 18 - GENERATE IAM AUTHENTICATION TOKEN
+=========================================================
+
+Execute on EC2 Linux terminal:
+
+export DB_PROXY_HOST="<RDS_PROXY_ENDPOINT>"
+
+export DB_NAME="<APPLICATION_DATABASE_NAME>"
+
+export DB_USER="integ_app"
+
+export PGPASSWORD="$(aws rds generate-db-auth-token \
+  --hostname "$DB_PROXY_HOST" \
+  --port 5432 \
+  --region us-gov-west-1 \
+  --username "$DB_USER")"
+
+Do not print or share the generated token.
+
+=========================================================
+STEP 19 - CONNECT THROUGH RDS PROXY
+=========================================================
+
+psql "host=$DB_PROXY_HOST port=5432 user=$DB_USER dbname=$DB_NAME sslmode=require connect_timeout=10"
+
+Execute inside PostgreSQL:
+
+\conninfo
+
+SELECT current_user;
+
+SELECT current_database();
+
+\dt ps.*
+
+SELECT to_regclass('ps.ingestion_checkpoint');
+
+Exit:
+
+\q
+
+Clear the authentication token:
+
+unset PGPASSWORD
+
+=========================================================
+STEP 20 - VERIFY APPLICATION LAMBDA CONFIGURATION
+=========================================================
+
+Verify the database configuration in:
+
+160 - Email Ingestion Lambda
+190 - Email Processing Lambda
+395 - Intake Agents Lambda
+
+Check:
+
+1. RDS Proxy endpoint
+2. Database name
+3. Database username
+4. IAM rds-db:connect permission
+5. Security Group connectivity
+6. Database schema compatibility
+
+=========================================================
+STEP 21 - ENABLE DATABASE OPERATIONS
+=========================================================
+
+Only after all database tests are successful:
+
+File: terraform-dev.tfvars
+
+Existing:
+
+enable_db_operations = false
+
+Change to:
+
+enable_db_operations = true
+
+Review Terraform plan.
+
+Deploy through GitLab CI/CD.
+
+=========================================================
+STEP 22 - END-TO-END APPLICATION TEST
+=========================================================
+
+1. Upload a new test CSV into S3 PSF/input/
+2. Verify Email Ingestion Lambda logs.
+3. Verify SF1 execution.
+4. Verify Email Processing Lambda logs.
+5. Verify SF2 execution.
+6. Verify Intake Agents Lambda logs.
+7. Verify database records.
+8. Verify SQS2 processing.
+9. Verify JSON output under S3 PSF/output/
+
+=========================================================
+END OF DATABASE SETUP
+=========================================================
