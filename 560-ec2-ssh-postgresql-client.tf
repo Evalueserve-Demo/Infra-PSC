@@ -25,9 +25,12 @@ resource "aws_key_pair" "postgres_ssh" {
   key_name   = "${var.project_name}-postgres-ssh-key-${var.environment}"
   public_key = var.ec2_ssh_public_key
 
-  tags = {
-    Name = "${var.project_name}-postgres-ssh-key-${var.environment}"
-  }
+  tags = merge(
+    {
+      Name = "${var.project_name}-postgres-ssh-key-${var.environment}"
+    },
+    var.ec2_ssh_tags
+  )
 }
 
 # ---------------------------------------------------------
@@ -36,6 +39,7 @@ resource "aws_key_pair" "postgres_ssh" {
 
 data "aws_iam_policy_document" "ec2_ssh_assume_role" {
   statement {
+    effect  = "Allow"
     actions = ["sts:AssumeRole"]
 
     principals {
@@ -57,9 +61,12 @@ resource "aws_iam_role" "ec2_ssh" {
 
   assume_role_policy = data.aws_iam_policy_document.ec2_ssh_assume_role.json
 
-  tags = {
-    Name = "${var.project_name}-ec2-ssh-role-${var.environment}"
-  }
+  tags = merge(
+    {
+      Name = "${var.project_name}-ec2-ssh-role-${var.environment}"
+    },
+    var.ec2_ssh_tags
+  )
 }
 
 # ---------------------------------------------------------
@@ -70,6 +77,13 @@ resource "aws_iam_instance_profile" "ec2_ssh" {
   name = "${var.project_name}-ec2-ssh-profile-${var.environment}"
   path = "/tenant_iac_bound/"
   role = aws_iam_role.ec2_ssh.name
+
+  tags = merge(
+    {
+      Name = "${var.project_name}-ec2-ssh-profile-${var.environment}"
+    },
+    var.ec2_ssh_tags
+  )
 }
 
 # ---------------------------------------------------------
@@ -81,22 +95,48 @@ resource "aws_security_group" "ec2_ssh_db_client" {
   description = "Private EC2 SSH PostgreSQL administration client"
   vpc_id      = var.vpc_id
 
-  tags = {
-    Name = "${var.project_name}-ec2-ssh-db-client-sg-${var.environment}"
-  }
+  tags = merge(
+    {
+      Name = "${var.project_name}-ec2-ssh-db-client-sg-${var.environment}"
+    },
+    var.ec2_ssh_tags
+  )
 }
 
 # ---------------------------------------------------------
 # 7. SSH INBOUND ACCESS
+# Supports existing CIDR and additional approved CIDRs
 # ---------------------------------------------------------
 
+locals {
+  ec2_ssh_allowed_cidr_map = merge(
+    {
+      primary = var.ec2_ssh_source_cidr
+    },
+    {
+      for cidr in toset(var.ec2_ssh_additional_cidrs) :
+      cidr => cidr
+      if cidr != var.ec2_ssh_source_cidr
+    }
+  )
+}
+
+# Preserve the existing Terraform-managed SSH ingress rule.
+
+moved {
+  from = aws_vpc_security_group_ingress_rule.ec2_ssh_ingress
+  to   = aws_vpc_security_group_ingress_rule.ec2_ssh_ingress["primary"]
+}
+
 resource "aws_vpc_security_group_ingress_rule" "ec2_ssh_ingress" {
+  for_each = local.ec2_ssh_allowed_cidr_map
+
   security_group_id = aws_security_group.ec2_ssh_db_client.id
   description       = "SSH from approved Boeing corporate network"
   ip_protocol       = "tcp"
   from_port         = 22
   to_port           = 22
-  cidr_ipv4         = var.ec2_ssh_source_cidr
+  cidr_ipv4         = each.value
 }
 
 # ---------------------------------------------------------
@@ -250,7 +290,7 @@ resource "aws_instance" "postgres_ssh_client" {
 
   root_block_device {
     volume_type = "gp3"
-    volume_size = 20
+    volume_size = var.ec2_ssh_root_volume_size
     encrypted   = true
   }
 
@@ -260,9 +300,12 @@ resource "aws_instance" "postgres_ssh_client" {
     dnf install -y postgresql
   EOF
 
-  tags = {
-    Name = "${var.project_name}-postgres-ssh-client-${var.environment}"
-  }
+  tags = merge(
+    {
+      Name = "${var.project_name}-postgres-ssh-client-${var.environment}"
+    },
+    var.ec2_ssh_tags
+  )
 
   depends_on = [
     aws_iam_role_policy.ec2_ssh_rds_proxy_connect,
@@ -291,17 +334,33 @@ output "postgres_ssh_client_private_ip" {
 }
 
 
+# =========================================================
+# EC2 SSH CLIENT - ADDITIONAL CONFIGURATION
+# =========================================================
 
-variable "ec2_ssh_public_key" {
-  description = "OpenSSH public key for PostgreSQL client"
-  type        = string
+variable "ec2_ssh_additional_cidrs" {
+  description = "Additional approved corporate IPv4 CIDRs for SSH access"
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for cidr in var.ec2_ssh_additional_cidrs :
+      can(cidrnetmask(cidr))
+    ])
+
+    error_message = "All additional SSH CIDRs must be valid IPv4 CIDR blocks."
+  }
 }
 
-variable "ec2_ssh_source_cidr" {
-  description = "Approved Boeing corporate SSH source CIDR"
-  type        = string
+variable "ec2_ssh_root_volume_size" {
+  description = "Root EBS volume size in GiB for the SSH PostgreSQL client"
+  type        = number
+  default     = 20
 }
 
-
-ec2_ssh_public_key  = "PASTE_YOUR_COMPLETE_SSH_RSA_PUBLIC_KEY"
-ec2_ssh_source_cidr = "10.37.5.156/32"
+variable "ec2_ssh_tags" {
+  description = "Additional tags for SSH PostgreSQL client resources"
+  type        = map(string)
+  default     = {}
+}
