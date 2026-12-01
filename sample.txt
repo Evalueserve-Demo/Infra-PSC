@@ -1,0 +1,15 @@
+{
+  "message_id": "0E23B6983D863F4FB44C3DF785DCC78C",
+  "attachments": [
+    {
+      "attachment_id": "EMAIL_0119_ATT_02_image002.png",
+      "name": "EMAIL_0119_ATT_02_image002.png",
+      "content_type": "image/png"
+    },
+    {
+      "attachment_id": "EMAIL_0119_ATT_04_image004.png",
+      "name": "EMAIL_0119_ATT_04_image004.png",
+      "content_type": "image/png"
+    }
+  ]
+}
