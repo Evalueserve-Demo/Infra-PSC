@@ -475,6 +475,18 @@ variable "attachment_processing_memory" {
   default = 256
 }
 
+variable "attachment_reader_model_id" {
+  description = "Bedrock model or inference profile that reads every attachment. Must be an Anthropic Claude model, which PDFs need. Empty: attachments are stored but not read."
+  type        = string
+  default     = ""
+}
+
+variable "skip_malware_scan" {
+  description = "DEV ONLY. Read attachments as soon as they are stored, without a malware scan. Must be false in production."
+  type        = bool
+  default     = false
+}
+
 variable "attachment_processing_log_retention_days" {
   type    = number
   default = 30

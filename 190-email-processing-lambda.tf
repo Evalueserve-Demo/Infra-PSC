@@ -102,6 +102,9 @@ resource "aws_lambda_function" "email_processing" {
       AURORA_HOST = aws_db_proxy.psc.endpoint
       AURORA_DB   = var.email_ingestion_db_name
       AURORA_USER = var.email_ingestion_db_user
+
+      # DEV ONLY: accept attachments read before a malware scan.
+      SKIP_MALWARE_SCAN = tostring(var.skip_malware_scan)
     }
   }
 

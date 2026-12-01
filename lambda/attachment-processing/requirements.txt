@@ -1,3 +1,2 @@
 boto3
 pg8000
-pypdf>=5,<7

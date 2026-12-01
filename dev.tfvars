@@ -180,8 +180,8 @@ email_ingestion_db_name            = "paymentstatuscheck"
 email_ingestion_db_user            = "integ_app"
 ingestion_cutoff_utc               = "2026-11-12T22:30:00Z"
 
-mail_source            = "graph"
-mail_s3_prefix         = "inbox/"
+mail_source            = "s3" # S3 test mail for now; switch to "graph" when Outlook goes live
+mail_s3_prefix         = "attachments-inbox/"
 start_interval_seconds = 2
 
 
@@ -205,12 +205,20 @@ sf1_retry_backoff_rate     = 2.0
 
 attachment_processing_name_suffix        = "attachment-processing"
 attachment_processing_runtime            = "python3.12"
-attachment_processing_timeout            = 120
-attachment_processing_memory             = 256
+attachment_processing_timeout            = 600 # a model reading several attachments takes a while
+attachment_processing_memory             = 512
 attachment_processing_log_retention_days = 30
 
 attachment_processing_s3_prefix = "email-attachments"
 attachment_processing_max_bytes = 10485760
+
+# The Bedrock model that reads every attachment: a Claude model or inference
+# profile enabled in this region. Empty: attachments are stored but not read.
+attachment_reader_model_id = "global.anthropic.claude-sonnet-4-6" # same model the agents run on
+
+# DEV ONLY: no malware scanner is deployed yet, so read attachments straight away.
+# Must be false in any production tfvars.
+skip_malware_scan = true
 
 
 # =========================================================

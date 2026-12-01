@@ -1,0 +1,16 @@
+# Packages for running the checks and tests on a laptop (no AWS needed).
+# Needs Python 3.11 or 3.12.
+#
+#   pip install -r requirements-dev.txt
+#   python scripts/check_lambdas.py
+#   python -m pytest tests
+#
+# The requirements.txt files under lambda/ are for packaging each Lambda, not for this.
+
+pytest
+boto3
+pg8000
+psycopg[binary]
+pypdf>=5,<7
+bedrock-agentcore
+strands-agents

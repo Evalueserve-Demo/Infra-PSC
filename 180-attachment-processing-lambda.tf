@@ -62,6 +62,13 @@ resource "aws_iam_role_policy" "attachment_processing_access" {
         Resource = "${aws_s3_bucket.attachments.arn}/${var.mail_s3_prefix}*"
       },
       {
+        # EXTRACT_CLEAN reads the stored file back after the malware scan.
+        Sid      = "ReadStoredAttachments"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject"]
+        Resource = "${aws_s3_bucket.attachments.arn}/messages/*"
+      },
+      {
         Sid      = "WriteAttachments"
         Effect   = "Allow"
         Action   = ["s3:PutObject"]
@@ -75,6 +82,17 @@ resource "aws_iam_role_policy" "attachment_processing_access" {
           "kms:Decrypt"
         ]
         Resource = aws_kms_key.psc.arn
+      },
+      {
+        # Reading attachments. An inference profile routes to foundation
+        # models, so both are allowed.
+        Sid    = "ReadAttachmentsWithModel"
+        Effect = "Allow"
+        Action = ["bedrock:InvokeModel"]
+        Resource = [
+          "arn:${data.aws_partition.current.partition}:bedrock:*::foundation-model/*",
+          "arn:${data.aws_partition.current.partition}:bedrock:*:${data.aws_caller_identity.current.account_id}:inference-profile/*"
+        ]
       }
     ]
   })
@@ -125,6 +143,13 @@ resource "aws_lambda_function" "attachment_processing" {
       # Names the code reads from its environment.
       GRAPH_API_BASE_URL = var.graph_api_base_url
       GRAPH_SECRET_ID    = aws_secretsmanager_secret.microsoft_graph.arn
+
+      # The Bedrock model that reads every attachment. Empty: attachments are stored
+      # but not read (SKIPPED).
+      ATTACHMENT_READER_MODEL_ID = var.attachment_reader_model_id
+
+      # DEV ONLY: read attachments without waiting for a malware scan.
+      SKIP_MALWARE_SCAN = tostring(var.skip_malware_scan)
 
       DB_PROXY_HOST = aws_db_proxy.psc.endpoint
       DB_NAME       = var.email_ingestion_db_name

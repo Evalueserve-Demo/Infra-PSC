@@ -395,6 +395,9 @@ def _persist_scan_statuses(database: Database, case_id: str, attachments: List[D
     Only explicit allowed statuses are written. No inference of CLEAN.
     """
     allowed = {"PENDING", "CLEAN", "THREAT", "FAILED", "UNSUPPORTED"}
+    # DEV ONLY: attachment-processing reads files before any scan when this is set,
+    # and leaves them PENDING. Never set in production.
+    unscanned_reads_allowed = os.getenv("SKIP_MALWARE_SCAN", "false").strip().lower() == "true"
     with database.cursor() as cur:
         for item in attachments:
             if not item.get("s3_reference"):
@@ -402,7 +405,8 @@ def _persist_scan_statuses(database: Database, case_id: str, attachments: List[D
             status = item.get("scan_status") or "PENDING"
             if status not in allowed:
                 raise ValueError(f"Unsupported attachment scan_status: {status}")
-            if status != "CLEAN" and item.get("extraction_status") == "EXTRACTED":
+            if status != "CLEAN" and item.get("extraction_status") == "EXTRACTED" and not (
+                    unscanned_reads_allowed and status == "PENDING"):
                 raise ValueError("Attachment cannot be EXTRACTED unless scan_status is CLEAN")
             if status != "PENDING":
                 cur.execute(
