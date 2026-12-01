@@ -74,3 +74,8 @@ fields @timestamp, @message
     if (workflow_enabled and committed and not failures and published == len(received)
             and hasattr(mailbox, "mark_done")):
         body["files_marked_done"] = mailbox.mark_done()
+
+
+    if (workflow_enabled and not transient and not failed and published == len(received)
+            and (some_succeeded or not permanent) and hasattr(mailbox, "mark_done")):
+
