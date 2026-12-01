@@ -38,6 +38,7 @@ logger = logging.getLogger(__name__)
 
 REQUIRED = ("message_id", "received_at", "sender", "subject", "body")
 EPOCH = datetime.fromtimestamp(0, timezone.utc)
+DONE_FOLDER = "_done/"  # one empty marker per file whose mails were all published
 
 
 def uses_s3() -> bool:
@@ -88,6 +89,7 @@ class S3MailRepository:
         self._client = client
         self._rows: Dict[str, Dict[str, Any]] = {}
         self._loaded: set = set()
+        self._read_now: List[Tuple[datetime, str]] = []
 
     @classmethod
     def from_env(cls) -> "S3MailRepository":
@@ -112,6 +114,24 @@ class S3MailRepository:
                 if item["Key"].lower().endswith(".csv"):
                     found.append((item["LastModified"], item["Key"]))
         return sorted(found)
+
+    def _marker(self, when: datetime, key: str) -> str:
+        """The marker for one upload of a file: its name and upload time, so a file put again is read again."""
+        return f"{self.prefix}{DONE_FOLDER}{key[len(self.prefix):]}@{when.astimezone(timezone.utc):%Y%m%dT%H%M%S}"
+
+    def _done(self) -> set:
+        found = set()
+        for page in self.client.get_paginator("list_objects_v2").paginate(
+                Bucket=self.bucket, Prefix=self.prefix + DONE_FOLDER):
+            found.update(item["Key"] for item in page.get("Contents", []))
+        return found
+
+    def mark_done(self) -> int:
+        """Record the files read by the last changed_message_ids as fully published; returns how many."""
+        for when, key in self._read_now:
+            self.client.put_object(Bucket=self.bucket, Key=self._marker(when, key), Body=b"")
+        count, self._read_now = len(self._read_now), []
+        return count
 
     def _read(self, key: str) -> List[Dict[str, Any]]:
         """The mails in one file, in Graph's shape. A row that cannot be used is logged and left out."""
@@ -155,7 +175,10 @@ class S3MailRepository:
     def changed_message_ids(self, sync_state: Optional[str] = None) -> Tuple[List[str], str]:
         """The mails in files newer than the saved position, and the position to save once they are stored."""
         position = self._position(sync_state)
-        new = [entry for entry in self._files() if entry > position]
+        done = self._done()
+        new = [entry for entry in self._files()
+               if entry > position and self._marker(*entry) not in done]
+        self._read_now = new
         cutoff = cutoff_from_env()
         ids = []
         for _, key in new:

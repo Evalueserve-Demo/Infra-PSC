@@ -276,6 +276,12 @@ def lambda_handler(event: Dict[str, Any] | None = None, context: Any = None) -> 
         "workflow_enabled": workflow_enabled,
         "cutoff_utc": os.getenv("INGESTION_CUTOFF_UTC", ""),
     }
+    # S3 only: the files read this run are recorded as done once every mail in them is published,
+    # so the next run does not read them again. A run that stops early leaves no marker. A mail that
+    # failed permanently does not hold its file back, as it does not hold the sync state back.
+    if (workflow_enabled and not transient and not failed and published == len(received)
+            and (some_succeeded or not permanent) and hasattr(mailbox, "mark_done")):
+        body["files_marked_done"] = mailbox.mark_done()
     if failures:
         body["failures"] = failures
     logger.info("Stage 1 complete: %s", body)

@@ -20,6 +20,7 @@ guardrail come from the starter's agent.model, so it cannot run outside the star
 
 import logging
 import os
+import re
 from typing import Any, Dict, List, Literal, Optional
 
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
@@ -273,10 +274,19 @@ def classify(payload: Dict[str, Any]) -> Dict[str, Any]:
     return _answer(text, analysis, "classification", result, Classification)
 
 
+# Text with no invoice or purchase order number in it has nothing to extract, so the model is not
+# asked. Some models fail to produce an empty structured answer; this also saves the call.
+HAS_IDENTIFIERS = re.compile(
+    r"(?i)inv[a-z]*[\s\-_#:.]*(?:no|number|num)?[\s\-_#:.]*\d|\b\d{10}\b")
+
+
 def extract(payload: Dict[str, Any]) -> Dict[str, Any]:
     text = payload.get("text") or extraction_input(
         payload.get("subject", ""), payload.get("body", ""), payload.get("attachments")
     )
+    if not HAS_IDENTIFIERS.search(text):
+        return _answer(text, "No invoice or purchase order number in the text; the model was not called.",
+                       "extraction", Extraction(), Extraction)
     agent = _agent(EXTRACTION_PROMPT)
     analysis = str(agent(text[:MAX_INPUT_CHARS]))
     result = agent.structured_output(Extraction, EXTRACTION_OUTPUT_INSTRUCTION)

@@ -13,6 +13,7 @@ A mail processed before classifications were recorded shows "not recorded".
 import csv
 import io
 import json
+from datetime import datetime
 from typing import Any, Dict, List
 
 NOT_RECORDED = "not recorded"
@@ -113,13 +114,15 @@ def summarise(row: Dict[str, Any], outputs: bool = False) -> Dict[str, Any]:
         investigated = "; ".join(invoices)
     elif row.get("investigation_event"):
         investigated = NO_INVOICE
+    elif row.get("invoice_numbers"):
+        investigated = row["invoice_numbers"]  # read from S3: the invoices found, before any investigation
     else:
         investigated = NOT_INVESTIGATED
     outcomes = outcomes or [investigated]
 
     recorded = bool(classification)
     summary = {
-        "received": f"{row['received_at']:%Y-%m-%d %H:%M}",
+        "received": f"{row['received_at']:%Y-%m-%d %H:%M}" if row.get("received_at") else "",
         "from": row.get("sender_address") or "",
         "subject": row.get("subject") or "",
         "case": row["case_number"],
@@ -133,9 +136,87 @@ def summarise(row: Dict[str, Any], outputs: bool = False) -> Dict[str, Any]:
         "status": row.get("case_status") or "",
         "queue": row.get("assigned_queue") or "",
         "export_control": "yes" if row.get("is_itar") else "no",
-        "next_action": " | ".join(next_actions),
+        "next_action": " | ".join(next_actions) or row.get("next_action") or "",
     }
     return {**summary, **_outputs(row)} if outputs else summary
+
+
+# ---------------------------------------------------------------- the report read from S3
+# Without the database, the workflow leaves one JSON record per mail in S3: the state at the end of
+# its run, with what the stages concluded. record_to_row gives it the shape LIST_SQL returns, so
+# summarise, case_detail and the CSV read it as they read a database row.
+
+FAILURE_NOTE_CHARS = 300
+
+
+def _moment(value: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")) if value else None
+    except ValueError:
+        return None
+
+
+def _address(value: Any) -> str:
+    """The sender as text: a plain address, or the shape Graph uses."""
+    if isinstance(value, dict):
+        value = (value.get("emailAddress") or {}).get("address")
+    return value if isinstance(value, str) else ""
+
+
+def _identifier_rows(identifiers: Dict[str, Any]) -> List[Dict[str, Any]]:
+    rows = []
+    for pair in identifiers.get("candidates") or []:
+        for kind, key in (("INVOICE", "invoice_number"), ("PO", "po_number")):
+            if pair.get(key):
+                rows.append({"type": kind, "value": pair[key], "source": pair.get("found_in"),
+                             "validation": None})
+    return rows
+
+
+def record_to_row(record: Dict[str, Any]) -> Dict[str, Any]:
+    """One mail's S3 record, as the row the database query would have returned for it."""
+    identifiers = record.get("identifiers") or {}
+    rows = _identifier_rows(identifiers)
+    classification = record.get("classification")
+    failed_stage = record.get("failed_stage")
+    blocked = record.get("guardrail_status") == "BLOCKED" or record.get("processing_status") == "BLOCKED"
+    next_action = record.get("next_action") or ""
+    if failed_stage:
+        reason = str(record.get("error") or record.get("cause") or "")
+        next_action = f"Failed in {failed_stage}" + (f": {reason}" if reason else "")
+        next_action = next_action[:FAILURE_NOTE_CHARS]
+    elif blocked and not next_action:
+        next_action = "Held by the content guardrail for a person to review"
+    status = "FAILED" if failed_stage else "BLOCKED" if blocked else record.get("status") or ""
+    return {
+        "case_number": record.get("case_id") or record.get("message_id"),
+        "case_status": status,
+        "outcome_code": None,
+        "assigned_queue": None,
+        "is_itar": False,
+        "escalation_reason": next_action if status == "ESCALATED" else None,
+        "received_at": _moment(record.get("received_at")),
+        "sender_address": _address(record.get("from") or record.get("sender")),
+        "subject": record.get("subject"),
+        "body": record.get("body") or record.get("preprocessed_body"),
+        "classification_event": {
+            "classification": classification,
+            "mailbox_category": record.get("mailbox_category") or record.get("label"),
+            "guardrail": record.get("guardrail"),
+        } if classification else None,
+        "investigation_event": None,
+        "identifiers": ", ".join(row["value"] for row in rows),
+        "identifier_rows": rows or None,
+        "invoice_numbers": ", ".join(dict.fromkeys(p["invoice_number"] for p in identifiers.get("candidates") or []
+                                                   if p.get("invoice_number"))),
+        "next_action": next_action,
+    }
+
+
+def by_arrival(row: Dict[str, Any]):
+    """Order for the report: by the time each mail arrived, the mails with no time last."""
+    moment = row.get("received_at")
+    return (moment is None, moment.timestamp() if moment else 0, str(row.get("case_number")))
 
 
 def fetch(database, sql: str, params: tuple = ()) -> List[Dict[str, Any]]:

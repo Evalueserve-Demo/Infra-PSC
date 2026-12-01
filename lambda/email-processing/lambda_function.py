@@ -338,6 +338,7 @@ def normalized_context(event: Dict[str, Any], case_id: str) -> Dict[str, Any]:
         "case_id": case_id,
         "message_id": event["message_id"],
         "conversation_id": event.get("conversation_id"),
+        "received_at": event.get("received_at"),
         "sender": event.get("sender"),
         "recipient": event.get("recipient"),
         "subject": event.get("subject"),

@@ -72,7 +72,7 @@ def lambda_handler(event, context):
 
     # Same layout as intake/inputs.py, for the email only. Attachment text is in S3
     # and must pass the guardrail before an agent sees it, so it is not added here.
-    sender = event.get("from") or ""
+    sender = event.get("from") or event.get("sender") or ""
     if isinstance(sender, dict):
         sender = ((sender.get("emailAddress") or {}).get("address") or "")
     if not isinstance(sender, str):
@@ -112,8 +112,9 @@ def lambda_handler(event, context):
         "case_id": case_id,
         "message_id": message_id,
         "conversation_id": event.get("conversation_id"),
-        "from": event.get("from"),
-        "to": event.get("to"),
+        "from": event.get("from") or event.get("sender"),
+        "to": event.get("to") or event.get("recipient"),
+        "received_at": event.get("received_at"),
         "subject": normalized_subject,
         "preprocessed_body": normalized_body,
         "classification_input": classification_text,

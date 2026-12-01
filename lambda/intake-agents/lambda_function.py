@@ -117,6 +117,10 @@ def invoke_runtime(role: str, payload: Dict[str, Any], case_id: str) -> Dict[str
             payload=json.dumps({**payload, "role": role}).encode(),
         )
         answer = json.loads(response["response"].read().decode("utf-8"))
+        if answer.get("error") or answer.get("status") == "error":
+            # An agent that could not answer says so in its reply. Raising here makes the workflow see a
+            # failure, instead of a classification with no type that looks like a mail to leave alone.
+            raise RuntimeError(f"The {role} agent returned an error: {answer.get('error')}")
         return answer
     except Exception as exc:
         error = exc
@@ -237,6 +241,18 @@ def _close_if_not_ours(case_id: str, classification: Dict[str, Any]) -> None:
         CaseRepository(_get_database()).mark_out_of_scope(case_id)
 
 
+def _status(result: Dict[str, Any]) -> str:
+    """Where the mail stands after classification, in the words the case record uses."""
+    if not result.get("is_payment_related"):
+        return "OUT_OF_SCOPE"
+    return "ESCALATED" if review_reason(result) else "NEW"
+
+
+def _next_action(result: Dict[str, Any]) -> str:
+    return review_reason(result) or (
+        "Investigate" if investigates(result) else "No action needed: not a payment request")
+
+
 def lambda_handler(event: Dict[str, Any], context: Any = None) -> Dict[str, Any]:
     role = event["role"]
     case = event["case"]
@@ -266,6 +282,8 @@ def lambda_handler(event: Dict[str, Any], context: Any = None) -> Dict[str, Any]
                 "classification": blocked,
                 "investigate": False,
                 "mailbox_category": category,
+                "status": "BLOCKED",
+                "next_action": "Held by the content guardrail for a person to review",
                 "seconds": round(elapsed, 2),
             }
 
@@ -295,6 +313,7 @@ def lambda_handler(event: Dict[str, Any], context: Any = None) -> Dict[str, Any]
                      {"classification": result.get("request_type"), "confidence": result.get("confidence")})
             _mark_in_outlook(message_id, NEEDS_ATTENTION)
         return {**case, "classification": result, "investigate": investigates(result), "mailbox_category": category,
+                "status": _status(result), "next_action": _next_action(result), "label": category_for(result),
                 "guardrail": guard.as_dict(), "seconds": round(elapsed, 2),
                 "attachments_read": attachment_inputs.summary(attached)}
 
