@@ -41,3 +41,36 @@ To see the 3 mails that were not investigated, with their case IDs, use:
 fields @timestamp, @message
 | filter @message like /classified as/ and @message not like /PAYMENT_STATUS_REQUEST|REMITTANCE_ADVICE_REQUEST/
 | sort @timestamp desc
+
+
+
+    def _marker(self, when: datetime, key: str) -> str:
+        """The marker for one upload of a file: its name and upload time, so a file put again is read again."""
+        return f"{self.prefix}{DONE_FOLDER}{key[len(self.prefix):]}@{when.astimezone(timezone.utc):%Y%m%dT%H%M%S}"
+
+    def _done(self) -> set:
+        found = set()
+        for page in self.client.get_paginator("list_objects_v2").paginate(
+                Bucket=self.bucket, Prefix=self.prefix + DONE_FOLDER):
+            found.update(item["Key"] for item in page.get("Contents", []))
+        return found
+
+    def mark_done(self) -> int:
+        """Record the files read by the last changed_message_ids as fully published; returns how many."""
+        for when, key in self._read_now:
+            self.client.put_object(Bucket=self.bucket, Key=self._marker(when, key), Body=b"")
+        count, self._read_now = len(self._read_now), []
+        return count
+-----------------------------------------------------------------------
+
+        done = self._done()
+        new = [entry for entry in self._files()
+               if entry > position and self._marker(*entry) not in done]
+        self._read_now = new
+---------------------------------------------------------------------
+
+    # S3 only: the files read this run are recorded as done once every mail in them is published,
+    # so the next run does not read them again. A run that stops early leaves no marker.
+    if (workflow_enabled and committed and not failures and published == len(received)
+            and hasattr(mailbox, "mark_done")):
+        body["files_marked_done"] = mailbox.mark_done()
