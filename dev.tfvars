@@ -212,9 +212,9 @@ attachment_processing_log_retention_days = 30
 attachment_processing_s3_prefix = "email-attachments"
 attachment_processing_max_bytes = 10485760
 
-# The Bedrock model that reads every attachment: a Claude model or inference
-# profile enabled in this region. Empty: attachments are stored but not read.
-attachment_reader_model_id = "global.anthropic.claude-sonnet-4-6" # same model the agents run on
+# The Bedrock model that reads every attachment: Amazon Nova Pro through the US
+# cross-region profile (us-east-2 needs it). Empty: attachments are stored but not read.
+attachment_reader_model_id = "us.amazon.nova-pro-v1:0"
 
 # DEV ONLY: no malware scanner is deployed yet, so read attachments straight away.
 # Must be false in any production tfvars.

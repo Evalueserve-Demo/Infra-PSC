@@ -1,7 +1,7 @@
 """PSC #180 Attachment Processing Lambda.
 
 Downloads the mail's attachments from Graph (or S3) and stores them in S3. After
-the malware scan, the EXTRACT_CLEAN action has a Bedrock model read the text out
+the malware scan, the EXTRACT_CLEAN action has a Bedrock model (Nova Pro) read the text out
 of the clean files. With SKIP_MALWARE_SCAN=true (dev only) they are read as soon
 as they are stored. The helper modules are embedded below so this stays one file.
 
@@ -513,14 +513,13 @@ it right after storing the file, and whatever happens here never fails the
 stage. A file that cannot be read is recorded as FAILED or SKIPPED, and the
 email carries on with its body alone.
 
-Every attachment is read by a Bedrock model (ATTACHMENT_READER_MODEL_ID), so a
-text PDF, a scanned PDF, a photo and a spreadsheet all go the same way:
+Every attachment is read by a Bedrock model (ATTACHMENT_READER_MODEL_ID, Amazon
+Nova Pro in dev) through the Converse API, so a PDF, a photo and a spreadsheet
+all go the same way:
 
-    pdf                                   the PDF itself to Claude (invoke_model), which
-                                          sees each page as an image as well as its text
-    png, jpeg, gif, webp                  an image block (converse)
-    docx, doc, xlsx, xls, csv, txt,
-    html, md                              a document block (converse)
+    png, jpeg, gif, webp                  an image block
+    pdf, docx, doc, xlsx, xls, csv, txt,
+    html, md                              a document block
     eml, json, xml, log                   sent as a txt document; they are plain text
 
 A file whose name has no extension is recognised by its first bytes. Anything
@@ -547,12 +546,12 @@ MAX_DOCUMENT_BYTES = int(4.5 * 1024 * 1024)
 # The same cap the email body gets, so one attachment cannot crowd out the rest
 # of an agent's input.
 MAX_TEXT_CHARS = 20000
-READER_MAX_TOKENS = 8192
+# Nova Pro's output limit is 5,000 tokens; a larger value is rejected.
+READER_MAX_TOKENS = 5000
 
-PDF_FORMAT = "pdf"
 IMAGE_FORMATS = {"png", "jpeg", "gif", "webp"}
 # What Bedrock accepts in a document block.
-DOCUMENT_FORMATS = {"docx", "doc", "xlsx", "xls", "csv", "txt", "html", "md"}
+DOCUMENT_FORMATS = {"pdf", "docx", "doc", "xlsx", "xls", "csv", "txt", "html", "md"}
 
 EXTENSION_FORMATS = {
     "pdf": "pdf", "png": "png", "jpg": "jpeg", "jpeg": "jpeg", "gif": "gif", "webp": "webp",
@@ -690,29 +689,6 @@ def _converse(block: Dict[str, Any], what: str) -> ExtractedText:
     return _answer(text, response.get("stopReason") == "max_tokens", what)
 
 
-def _read_pdf(content: bytes) -> ExtractedText:
-    """Sent to Claude as a PDF, so a scanned page is read as well as a typed one."""
-    import base64
-
-    body = {
-        "anthropic_version": "bedrock-2023-05-31",
-        "max_tokens": READER_MAX_TOKENS,
-        "temperature": 0,
-        "messages": [{"role": "user", "content": [
-            {"type": "document", "source": {"type": "base64", "media_type": "application/pdf",
-                                            "data": base64.b64encode(content).decode("ascii")}},
-            {"type": "text", "text": READER_PROMPT},
-        ]}],
-    }
-    response = _bedrock_client().invoke_model(
-        modelId=_reader_model(), body=json.dumps(body),
-        contentType="application/json", accept="application/json",
-    )
-    answer = json.loads(response["body"].read())
-    text = "".join(part.get("text", "") for part in answer.get("content", []) if part.get("type") == "text")
-    return _answer(text, answer.get("stop_reason") == "max_tokens", "PDF")
-
-
 def extract_text(content: bytes, content_type: Optional[str], filename: Optional[str]) -> ExtractedText:
     """The text of one attachment, or the reason there is none."""
     content_type = content_type or ""
@@ -723,8 +699,6 @@ def extract_text(content: bytes, content_type: Optional[str], filename: Optional
 
     kind = file_format(content, content_type, filename)
     try:
-        if kind == PDF_FORMAT:
-            return _read_pdf(content)
         if kind in IMAGE_FORMATS:
             if len(content) > MAX_IMAGE_BYTES:
                 return ExtractedText(SKIPPED, reason="image larger than the 3.75 MB Bedrock accepts")
@@ -734,7 +708,7 @@ def extract_text(content: bytes, content_type: Optional[str], filename: Optional
                 return ExtractedText(SKIPPED, reason="document larger than the 4.5 MB Bedrock accepts")
             # Bedrock allows only some characters in a document name; it is not used for anything.
             block = {"document": {"format": kind, "name": "attachment", "source": {"bytes": content}}}
-            return _converse(block, "document")
+            return _converse(block, "PDF" if kind == "pdf" else "document")
     except ReaderNotConfigured:
         return ExtractedText(SKIPPED, reason="no reader model is set (ATTACHMENT_READER_MODEL_ID)")
     except Exception as exc:  # a malformed file or a failed model call must not fail the stage

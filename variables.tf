@@ -476,7 +476,7 @@ variable "attachment_processing_memory" {
 }
 
 variable "attachment_reader_model_id" {
-  description = "Bedrock model or inference profile that reads every attachment. Must be an Anthropic Claude model, which PDFs need. Empty: attachments are stored but not read."
+  description = "Bedrock model or inference profile that reads every attachment through the Converse API (Amazon Nova Pro in dev). It must accept image and document blocks. Empty: attachments are stored but not read."
   type        = string
   default     = ""
 }

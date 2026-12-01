@@ -6,7 +6,6 @@ raise: a file that cannot be read must not stop the email it came with.
 """
 
 import io
-import json
 import pathlib
 import zipfile
 
@@ -46,20 +45,10 @@ class FakeBedrock:
         return {"output": {"message": {"content": [{"text": self.answer}]}},
                 "stopReason": self.stop}
 
-    def invoke_model(self, **request):
-        self.calls.append(("invoke_model", request))
-        if self.fail:
-            raise RuntimeError("ThrottlingException")
-        body = {"content": [{"type": "text", "text": self.answer}], "stop_reason": self.stop}
-        return {"body": io.BytesIO(json.dumps(body).encode())}
-
     def block(self):
         """The file block of the one request made."""
         assert len(self.calls) == 1
-        method, request = self.calls[0]
-        if method == "invoke_model":
-            return json.loads(request["body"])["messages"][0]["content"][0]
-        return request["messages"][0]["content"][0]
+        return self.calls[0][1]["messages"][0]["content"][0]
 
 
 @pytest.fixture
@@ -71,15 +60,23 @@ def bedrock(monkeypatch):
 
 
 class TestEveryTypeGoesToTheModel:
-    def test_a_pdf_is_sent_whole_to_claude(self, bedrock):
+    def test_a_pdf_is_sent_as_a_pdf_document(self, bedrock):
         result = extract_text(fixture("INV-10234.pdf"), "application/pdf", "INV-10234.pdf")
 
         assert result.status == EXTRACTED
         assert "INV-77777" in result.text
-        assert bedrock.calls[0][0] == "invoke_model"
+        assert bedrock.calls[0][0] == "converse"
         assert bedrock.calls[0][1]["modelId"] == "test-model"
-        block = bedrock.block()
-        assert block["type"] == "document" and block["source"]["media_type"] == "application/pdf"
+        assert bedrock.block()["document"]["format"] == "pdf"
+        assert "PDF read by" in result.reason
+
+    def test_a_pdf_over_bedrocks_limit_is_not_sent(self, bedrock, monkeypatch):
+        monkeypatch.setattr(attachment_text, "MAX_DOCUMENT_BYTES", 100)
+
+        result = extract_text(fixture("INV-10234.pdf"), "application/pdf", "INV-10234.pdf")
+
+        assert result.status == SKIPPED
+        assert bedrock.calls == []
 
     def test_an_image_is_sent_as_an_image(self, bedrock):
         result = extract_text(fixture("scan_0045.jpg"), "image/jpeg", "scan_0045.jpg")
