@@ -253,6 +253,49 @@ resource "aws_instance" "postgres_client" {
   ]
 }
 
+# ---------------------------------------------------------
+# 11A. TEMPORARY S3 DATABASE MIGRATION ACCESS
+# ---------------------------------------------------------
+
+resource "aws_iam_role_policy" "ec2_db_migration_access" {
+  name = "${var.project_name}-ec2-db-migration-access-${var.environment}"
+  role = aws_iam_role.ec2_ssm.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+
+    Statement = [
+      {
+        Sid    = "AllowDatabaseMigrationFilesRead"
+        Effect = "Allow"
+
+        Action = [
+          "s3:GetObject"
+        ]
+
+        Resource = [
+          "${aws_s3_bucket.attachments.arn}/db-migration/*"
+        ]
+      },
+      {
+        Sid    = "AllowDatabaseMigrationFilesDecrypt"
+        Effect = "Allow"
+
+        Action = [
+          "kms:Decrypt"
+        ]
+
+        Resource = aws_kms_key.psc.arn
+
+        Condition = {
+          StringEquals = {
+            "kms:ViaService" = "s3.${var.region}.${data.aws_partition.current.dns_suffix}"
+          }
+        }
+      }
+    ]
+  })
+}
 # =========================================================
 # END OF 550 - EC2 SSM POSTGRESQL CLIENT
 # =========================================================
