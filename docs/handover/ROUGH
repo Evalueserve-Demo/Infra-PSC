@@ -126,3 +126,12 @@ fields @timestamp, @message
     if (workflow_enabled and not transient and not failed and published == len(received)
             and (some_succeeded or not permanent) and hasattr(mailbox, "mark_done")):
 
+
+---------------------------------------------------------------------------------------
+
+fields @timestamp, @message
+| filter @message like /Stage 1 complete/
+| sort @timestamp desc
+| limit 10
+
+
