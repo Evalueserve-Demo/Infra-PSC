@@ -20,6 +20,11 @@ This gives one row per type: PAYMENT_STATUS_REQUEST, REMITTANCE_ADVICE_REQUEST, 
 
 fields @message
 | filter @message like /identifiers:/
+
+
+git clone --filter=blob:none --depth=1 --sparse -b dev <repo-url> isc-email-processing-new
+cd isc-email-processing-new
+git sparse-checkout set build lambda psc-agentcore sql
 | stats count(*) as investigated
 This should match the exporter count (27 in your last run).
 
