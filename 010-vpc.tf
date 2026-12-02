@@ -32,3 +32,20 @@ conn = psycopg2.connect(
 )
 
 print("Database connection successful")
+
+
+
+python3 - <<'PY'
+import boto3
+
+s3 = boto3.client("s3", region_name="us-gov-west-1")
+bucket = "boeing-isc-psc-secret-002512087831-attachments"
+
+for filename in ["setup_integ_app_role.sql", "001_init.sql"]:
+    s3.download_file(
+        bucket,
+        "db-migration/" + filename,
+        "/tmp/psc-sql/" + filename
+    )
+    print("Downloaded:", filename)
+PY
