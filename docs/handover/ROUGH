@@ -76,6 +76,53 @@ fields @timestamp, @message
         body["files_marked_done"] = mailbox.mark_done()
 
 
+
+Here are queries for the attachments. The log lines are the ones in the code, so each query goes against the log group of the Lambda named for it.
+
+1. Attachments stored, one row per file (attachment-processing log group)
+
+
+fields @timestamp, @message
+| filter @message like /Stored /
+| parse @message "Stored * (* bytes) at *" as file, size, location
+| sort @timestamp desc
+The row count is the number of attachments saved.
+
+2. Mails with and without attachments (attachment-processing)
+
+
+fields @message
+| filter @message like /No attachments on/ or @message like /Stored /
+| stats count(*) as n by (@message like /No attachments on/) as no_attachments
+A no_attachments value of 1 means mails with none. A value of 0 means files stored, counted per file.
+
+3. Attachments that failed or were skipped (attachment-processing)
+
+
+fields @timestamp, @message
+| filter @message like /Skipping/ or @message like /Could not read/ or @message like /extraction failed/
+| sort @timestamp desc
+"the attachment is empty" is a zero-byte file.
+"Could not read ... " is a file whose text couldn't be extracted.
+"extraction failed" is an error in the extract step.
+4. Attachments linked per mail (email-processing)
+
+
+fields @message
+| filter @message like /new attachments/
+| parse @message "Case * linked message * and * new attachments" as case_id, message_id, n_attachments
+| stats count(*) as mails, sum(n_attachments) as attachments
+This gives the mails and total attachments that reached the case stage. Compare it with query 1. A gap means files were stored but not linked.
+
+5. Attachments held back by the guardrail (mail-preprocessing)
+
+
+fields @timestamp, @message
+| filter @message like /Guardrail withheld attachment/
+| parse @message "Guardrail withheld attachment *: *" as file, reason
+| sort @timestamp desc
+
+
     if (workflow_enabled and not transient and not failed and published == len(received)
             and (some_succeeded or not permanent) and hasattr(mailbox, "mark_done")):
 
