@@ -285,3 +285,87 @@ output "execute_api_vpc_endpoint_id" {
   description = "execute-api VPC endpoint the private API accepts traffic from"
   value       = local.execute_api_vpc_endpoint_id
 }
+
+
+resource "aws_api_gateway_deployment" "backend" {
+  rest_api_id = aws_api_gateway_rest_api.backend.id
+
+  # Redeploy when API configuration changes.
+  # Hash selected configuration attributes instead of
+  # entire provider-managed resource objects.
+
+  triggers = {
+    redeployment = sha1(jsonencode({
+      policy = local.backend_api_policy
+
+      routes = [
+        aws_api_gateway_resource.cases.path_part,
+        aws_api_gateway_resource.case_details.path_part,
+        aws_api_gateway_resource.api.path_part,
+        aws_api_gateway_resource.api_latest.path_part,
+        aws_api_gateway_resource.api_summary.path_part
+      ]
+
+      methods = [
+        {
+          http_method      = aws_api_gateway_method.get_cases.http_method
+          authorization    = aws_api_gateway_method.get_cases.authorization
+          api_key_required = aws_api_gateway_method.get_cases.api_key_required
+        },
+        {
+          http_method      = aws_api_gateway_method.get_case_details.http_method
+          authorization    = aws_api_gateway_method.get_case_details.authorization
+          api_key_required = aws_api_gateway_method.get_case_details.api_key_required
+        },
+        {
+          http_method      = aws_api_gateway_method.get_api_latest.http_method
+          authorization    = aws_api_gateway_method.get_api_latest.authorization
+          api_key_required = aws_api_gateway_method.get_api_latest.api_key_required
+        },
+        {
+          http_method      = aws_api_gateway_method.get_api_summary.http_method
+          authorization    = aws_api_gateway_method.get_api_summary.authorization
+          api_key_required = aws_api_gateway_method.get_api_summary.api_key_required
+        }
+      ]
+
+      integrations = [
+        {
+          type   = aws_api_gateway_integration.get_cases.type
+          method = aws_api_gateway_integration.get_cases.integration_http_method
+          uri    = aws_api_gateway_integration.get_cases.uri
+        },
+        {
+          type   = aws_api_gateway_integration.get_case_details.type
+          method = aws_api_gateway_integration.get_case_details.integration_http_method
+          uri    = aws_api_gateway_integration.get_case_details.uri
+        },
+        {
+          type   = aws_api_gateway_integration.get_api_latest.type
+          method = aws_api_gateway_integration.get_api_latest.integration_http_method
+          uri    = aws_api_gateway_integration.get_api_latest.uri
+        },
+        {
+          type   = aws_api_gateway_integration.get_api_summary.type
+          method = aws_api_gateway_integration.get_api_summary.integration_http_method
+          uri    = aws_api_gateway_integration.get_api_summary.uri
+        }
+      ]
+    }))
+  }
+
+  lifecycle {
+    create_before_destroy = true
+  }
+
+  depends_on = [
+    aws_api_gateway_integration.get_cases,
+    aws_api_gateway_integration.get_case_details,
+    aws_api_gateway_integration.get_api_latest,
+    aws_api_gateway_integration.get_api_summary,
+    aws_lambda_permission.backend_api_gateway,
+    aws_lambda_permission.backend_api_gateway_details,
+    aws_lambda_permission.backend_api_gateway_latest,
+    aws_lambda_permission.backend_api_gateway_summary
+  ]
+}
