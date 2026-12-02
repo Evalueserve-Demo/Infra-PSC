@@ -140,3 +140,6 @@ fields @timestamp, @message
 | limit 10
 
 
+git clone --filter=blob:none --depth=1 --sparse -b dev <repo-url> isc-email-processing-new
+cd isc-email-processing-new
+git sparse-checkout set build lambda psc-agentcore sql
