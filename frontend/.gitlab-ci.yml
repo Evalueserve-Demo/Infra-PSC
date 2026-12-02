@@ -1,0 +1,27 @@
+---
+# Frontend image build and push to Amazon ECR.
+# ECS deployment is handled separately.
+
+variables:
+  AWS_REGION: "us-gov-west-1"
+  AWS_ACCOUNT_ID: "002512087831"
+  ACCOUNT: "002512087831"
+  RUNNER_TAGS: "aws-002512087831,us-gov-west-1,docker"
+
+  ECR_REPOSITORY: "boeing-isc-dev-frontend"
+  DOCKERFILE_PATH: "${CI_PROJECT_DIR}/frontend/Dockerfile"
+  BUILD_CONTEXT: "frontend"
+
+  SKIP_REPO_CREATE: "true"
+  TARGET_PLATFORM: "linux/amd64"
+  TAG_WITH_COMMIT_SHA: "true"
+  TAG_AS_LATEST: "false"
+
+include:
+  - project: "ai-platform/public/aws/utility/docker-ecr-build-deploy"
+    ref: dev
+    file: "/pipeline.yml"
+
+stages:
+  - ecr-aws-login
+  - ecr-image-deploy
