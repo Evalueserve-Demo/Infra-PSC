@@ -13,3 +13,6 @@ resource "aws_vpc" "psc" {
     Name = "${var.project_name}-vpc-${var.environment}"
   }
 }
+
+
+python3 -c "import socket; s=socket.create_connection(('WRITER_ENDPOINT',5432),10); print('Database port 5432 reachable'); s.close()"
