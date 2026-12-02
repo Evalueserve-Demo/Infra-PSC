@@ -111,6 +111,13 @@ resource "aws_ecs_task_definition" "frontend" {
         }
       ]
 
+      environment = [
+        {
+          name  = "BACKEND_API_URL"
+          value = aws_api_gateway_stage.backend.invoke_url
+        }
+      ]
+
       logConfiguration = {
         logDriver = "awslogs"
 
