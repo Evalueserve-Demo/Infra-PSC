@@ -32,7 +32,10 @@ select h.case_number, h.case_status, h.outcome_code, h.assigned_queue, h.is_itar
        (select json_agg(json_build_object('type', i.identifier_type, 'value', i.supplied_value,
                                           'source', i.source, 'validation', i.validation_status)
                         order by i.created_at)
-          from ps.case_identifier i where i.case_id = h.case_id) as identifier_rows
+          from ps.case_identifier i where i.case_id = h.case_id) as identifier_rows,
+       (select string_agg(a.file_name || ' (' || coalesce(a.extraction_status, 'PENDING') || ')', '; '
+                          order by a.created_at)
+          from ps.case_attachment a where a.message_id = m.message_id) as attachments
 from ps.case_message m
 join ps.case_header h on h.case_id = m.case_id
 left join lateral (
@@ -54,7 +57,7 @@ CASE_SQL = LIST_SQL.replace("where m.direction = 'INBOUND'",
                             "where m.direction = 'INBOUND' and h.case_number = %s")
 
 SUMMARY_COLUMNS = ["received", "from", "subject", "case", "request_type", "confidence", "payment_related",
-                   "label", "identifiers", "invoices", "status", "queue", "export_control", "next_action"]
+                   "label", "identifiers", "attachments", "invoices", "status", "queue", "export_control", "next_action"]
 # What the pipeline stored for the mail, as text. Large, so only the export and the local CSV carry it.
 OUTPUT_COLUMNS = ["body", "classification_output", "extraction_output", "investigation_output", "draft_reply"]
 COLUMNS = SUMMARY_COLUMNS + OUTPUT_COLUMNS
@@ -131,6 +134,7 @@ def summarise(row: Dict[str, Any], outputs: bool = False) -> Dict[str, Any]:
         "payment_related": classification.get("is_payment_related") if recorded else "",
         "label": label or "",
         "identifiers": row.get("identifiers") or "",
+        "attachments": row.get("attachments") or "",
         "invoices": investigated,
         "outcomes": outcomes,
         "status": row.get("case_status") or "",
@@ -207,6 +211,9 @@ def record_to_row(record: Dict[str, Any]) -> Dict[str, Any]:
         "investigation_event": None,
         "identifiers": ", ".join(row["value"] for row in rows),
         "identifier_rows": rows or None,
+        "attachments": "; ".join(
+            f"{a.get('name') or a.get('file_name')} ({a.get('extraction_status') or 'PENDING'})"
+            for a in record.get("attachments") or [] if isinstance(a, dict)),
         "invoice_numbers": ", ".join(dict.fromkeys(p["invoice_number"] for p in identifiers.get("candidates") or []
                                                    if p.get("invoice_number"))),
         "next_action": next_action,

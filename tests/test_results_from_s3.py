@@ -147,3 +147,10 @@ class TestTheReportFromS3:
         monkeypatch.delenv("RESULTS_SOURCE", raising=False)
 
         assert api.uses_s3_records() is False
+
+
+def test_attachments_are_listed_with_their_extraction_status():
+    row = results.record_to_row({"message_id": "m1", "attachments": [
+        {"name": "inv.pdf", "extraction_status": "COMPLETED"}, {"name": "scan.jpg"}]})
+    assert results.summarise(row)["attachments"] == "inv.pdf (COMPLETED); scan.jpg (PENDING)"
+    assert results.summarise(results.record_to_row({"message_id": "m2"}))["attachments"] == ""
