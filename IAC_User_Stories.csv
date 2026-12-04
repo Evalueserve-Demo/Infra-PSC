@@ -1,0 +1,57 @@
+﻿Feature,User Stories,Tasks,Owner,Sprint,Reuse from Helpdesk,Notes
+Invoice Against Contract (IAC) - Eligibility & Recommendation Agent,Discovery & Data Access,Confirming the event trigger before PR creation (daily PR poll vs Ariba event),,,New,Open item in tech doc
+,,"Getting Ariba API access (Operational Reporting, Contract Workspace, Contract Terms, CLID, Supplier data)",,,New,Read-only for MVP
+,,Getting service account created and storing credentials in Secrets Manager,,,Reuse,
+,,Identifying the pilot contract cohort (recurring / predictable services),,,New,Client decision
+,,Extracting historical PR / PO / invoice / contract data with IAC / non-IAC labels,,,New,Needed to build and test the agent
+,,Extracting historical Footprints tickets and mailbox history,,,Adapt,Same extraction as Footprints EDA
+,,"Agreeing the success metrics baseline (suppressed PRs, touchless rate, exceptions)",,,New,
+,Schedule & Intake,Configuring EventBridge scheduled trigger,,,Reuse,
+,,Daily PR polling Lambda (current-day processing window),,,New,
+,,Filtering PRs created in the processing window,,,New,
+,,Generating idempotency key (PR + line + version) and processing checkpoint,,,Adapt,Same pattern as mailbox delta state
+,,Skipping duplicates / reusing prior high-confidence IAC classification,,,New,
+,SAP Ariba Read Integration,Building Ariba integration connector Lambda (read-only),,,New,Shared with Create Receipt
+,,Fetching PR header and lines,,,New,
+,,Contract discovery - search contract workspace by supplier / commodity / UNSPSC with hierarchy,,,New,Ranked contract list
+,,Fetching supplier context (Ariba Network vs Exostar),,,New,
+,,"Fetching charge-line, accounting and ship-to context",,,New,
+,,Checking existing PO / related transactions,,,New,
+,,Building normalized evaluation payload,,,New,
+,Backend Validation & IAC Rules Engine (Deterministic),"Contract eligibility validation (active dates, status, type, hierarchy)",,,New,
+,,IAC vs Release contract validation,,,New,
+,,Supplier prerequisite validation (must be on Ariba Network),,,New,
+,,Charge-line readiness validation (Within Contract / Supplier Submitted / Within Approval Flow),,,New,Playbook scenarios 1-3
+,,Accounting and ship-to validation,,,New,
+,,Externalising rules and thresholds into config,,,Adapt,Like escalation.py rules
+,IAC Eligibility Review Agent,Forking AgentCore starter template and project setup,,,Reuse,
+,,"Designing agent prompt (assess eligibility, explain why PR is unnecessary, list missing evidence)",,,New,
+,,Defining classification outcomes (IAC_ELIGIBLE_WRONG_PR / NOT_IAC_ELIGIBLE / INSUFFICIENT_INFO / MANUAL_REVIEW),,,New,
+,,Confidence score and threshold (e.g. 80%) routing to manual review,,,Adapt,Like MIN_CONFIDENCE
+,,Ranking multiple eligible contracts,,,New,
+,,Validating classification against rules and evidence,,,New,
+,,Attaching Bedrock guardrails to model calls,,,Reuse,
+,,Building evaluation set from historical labelled cases,,,Adapt,Like evals/classification_cases.json
+,Reviewer Notification,"Notification preparation Lambda (subject, body, reason, evidence)",,,Adapt,Like draft builder
+,,SES advisory email templates for PA / BP,,,Reuse,
+,,Tracking notification delivery status,,,New,
+,,UI flag / custom tag 'PR not required - IAC eligible',,,New,"Pending decision: notification, flag or both"
+,Human Review & Decision Logging,Capturing reviewer accept / override / route decision,,,Adapt,
+,,Writing human decision event to audit repository,,,Reuse,
+,Database Integration,"Finalising data model (contract master, eligibility history, outcomes, evidence, notifications, final outcome)",,,Adapt,
+,,Applying the schema to Aurora (dev),,,Reuse,
+,,Creating db roles and least privilege grants,,,Reuse,
+,,Validating Aurora dataflow end to end,,,Reuse,
+,Failure Handling & Manual Review,Retry with backoff for Ariba / agent failures,,,Reuse,
+,,Dead-letter queue and manual review queue,,,Reuse,
+,Terraform Pipelines,"Terraform for EventBridge Scheduler, Lambda, Step Functions, SQS",,,Reuse,Existing modules
+,,"Terraform for Aurora, RDS Proxy, Secrets Manager, KMS, IAM",,,Reuse,
+,,"Terraform for AgentCore, Bedrock Guardrails, ECR",,,Reuse,
+,,"Terraform for SES, VPC endpoints, Security Groups",,,Reuse,
+,,Configuring GitLab CI/CD,,,Reuse,
+,Monitoring & Reporting,"CloudWatch metrics, X-Ray tracing, CloudTrail, S3 audit archive",,,Reuse,
+,,"Reporting on suppressed PRs, touchless rate and exception trends",,,New,Management output 4
+,Environment Movement signoff,SME validation and UAT,,,,
+,,"Change management (training, operating manual)",,,,
+,,Dev to UAT,,,,
+,,UAT to Production,,,,

@@ -1,0 +1,57 @@
+﻿Feature,User Stories,Tasks,Owner,Sprint,Reuse from Helpdesk,Notes
+Create Receipt - Assistive Receipt Lifecycle Agent,Discovery & Data Access,"Confirming Ariba APIs - Operational Reporting (read), Receipt Import Service, PO Reopen interface",,,New,Write APIs still TBC
+,,Confirming write path (SOAP / cXML / Ariba Web Services),,,New,
+,,Getting AskBoeing / Moveworks channel access,,,New,
+,,"Finalising receipt scenario catalogue (standard, partial, negative, reopen, invoice before delivery)",,,New,Vishal: negative + reopen both needed
+,,Confirming personas (BP is final approver),,,New,
+,,Agreeing success metrics (share of ~500k receipts/year automated),,,New,
+,Conversational Front End (AskBoeing / React UI),"Multi-turn receipt conversation (ask PO number, line, quantity)",,,New,
+,,Pre-populated receipt summary (before / change / after),,,New,
+,,Confirm / change / cancel actions,,,New,Nothing submitted without confirmation
+,,Form morphs into reopen case when PO is fully received,,,New,
+,,Receipt status and confirmation view,,,New,
+,Security & API Layer,API Gateway with WAF,,,New,
+,,"User authentication and RBAC (On-Behalf-Of, role)",,,New,
+,,Session and user context manager,,,New,
+,SAP Ariba Read Integration,"Ariba read Lambda - PO, receipt, invoice, approval flow",,,New,Shared connector with IAC
+,,Fetching previously accepted and remaining quantities,,,New,
+,,Fallback to Guided Buying manual path when API is unavailable,,,New,Do not invent data
+,Receipt Assistant Agent,Forking AgentCore starter template and project setup,,,Reuse,
+,,Understanding receipt intent and asking follow-up questions,,,New,
+,,Classifying receipt scenario (standard / partial / negative / reopen / invoice before delivery),,,Adapt,Like classification agent
+,,Recommending receipt action with explanation,,,New,
+,,Attaching Bedrock guardrails to model calls,,,Reuse,
+,,Building evaluation set of receipt scenarios,,,Adapt,
+,Backend Validation (Deterministic),User authorization validation (Preparer vs On-Behalf-Of),,,New,
+,,"Receipt eligibility rules (PO >= $5,000 needs receipt)",,,New,
+,,Quantity and remaining balance validation (negative <= previously accepted),,,New,
+,,PO status validation (open vs fully received -> reopen required),,,New,
+,,Invoice-before-delivery detection,,,New,
+,Controlled Receipt Execution,Idempotency key (user + PO + line + qty + timestamp),,,Adapt,
+,,Submission queue (EventBridge + SQS),,,Reuse,
+,,"Receipt processing Lambda (validate, transform, prepare payload)",,,New,
+,,Ariba write integration - create / negative receipt,,,New,
+,,Reopen PO execution,,,New,
+,,Read-after-write verification of receipt status,,,New,
+,Approval & Footprints Exception Handoff,Tracking approval through On-Behalf-Of and Manager,,,New,Existing workflow is kept
+,,Raising Footprints ticket for invoice before delivery (stop payment / escalation),,,Adapt,Uses Footprints client
+,,Footprints ticket for approval flow change / receipt reversal,,,Adapt,
+,Notification,SES confirmation email with receipt reference and status,,,Reuse,
+,Database Integration,"Finalising data model (conversation state, receipt workflow state, idempotency, transaction status, approval history)",,,Adapt,
+,,Applying the schema to Aurora (dev),,,Reuse,
+,,Creating db roles and least privilege grants,,,Reuse,
+,,Validating Aurora dataflow end to end,,,Reuse,
+,Failure Handling & Manual Review,"Retry with backoff, max-retries check",,,Reuse,
+,,Dead-letter queue and manual review queue,,,Reuse,
+,Terraform Pipelines,Terraform for API Gateway and WAF,,,New,
+,,"Terraform for Lambda, Step Functions, SQS, EventBridge",,,Reuse,
+,,"Terraform for Aurora, RDS Proxy, Secrets Manager, KMS, IAM",,,Reuse,
+,,"Terraform for AgentCore, Bedrock Guardrails, ECR",,,Reuse,
+,,"Terraform for SES, VPC endpoints, Security Groups",,,Reuse,
+,,Configuring GitLab CI/CD,,,Reuse,
+,Monitoring & Audit,"CloudWatch metrics, X-Ray tracing, CloudTrail, S3 audit archive",,,Reuse,
+,,"Audit trail of recommendations, confirmations and submissions",,,Adapt,NFR-3
+,Environment Movement signoff,SME validation and UAT,,,,
+,,"Change management (training, operating manual)",,,,
+,,Dev to UAT,,,,
+,,UAT to Production,,,,
