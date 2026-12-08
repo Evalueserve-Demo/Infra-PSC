@@ -140,6 +140,123 @@ fields @timestamp, @message
 | limit 10
 
 
+
+
+Sr No	Details	Input	Output	Output Remark
+1	 Invoice Validation & Reconciliation	PO ID and Supplier Invoice ID	"{
+""invoiceStatus"":""Reconciled"" , 
+""vendor"":""001234"",
+ ""companyCode"":""123323"", 
+ ""purchaseOrganisation"":""1232323""
+}"	"Status 
+Reconciled/Reconciling/ Rejected
+
+As discussed with Ariba Team ""Reconciled"" or ""Not Reconciled""
+
+ Vendor (BE-Vendor_code -> Best code) vendor 001234, bestcode BE1234"
+2	 Payment Status Determination ( If required can be combined in one)	PO ID and Supplier Invoice ID	"{
+""paymentStatus"":""Paid"" , 
+""currentPaymentTerms"":""12/30/2026"", 
+""currentDueDate"":""12/30/2026"", 
+""transactionDetails"": {
+  ""Supplier"": """",
+  ""Amount Paid"": """",
+  ""Payment Date"": """",
+  ""Payment Method"": """",
+  ""Reference #"": """",
+  ""Originating Bank"": """",
+  ""Receiving Bank"": """",
+  ""Remittance Details Table"": [
+    {
+      ""Payment Request"": """",
+      ""Payable"": """",
+      ""Payment Date"": """",
+      ""Amount Invoiced"": """",
+      ""Gross Amount"": """",
+      ""Discount"": """",
+      ""Adjustment Amount"": """",
+      ""Amount Paid"": """"
+    }
+  ]
+}
+}"	"Status
+Reconciled -> Paid/Scheduled 
+Reconciled/Reconciling -> Sending
+Rejected -> Rejected
+
+transaction details fields 
+ 
+ID
+Supplier
+Amount Paid
+Payment Date
+Payment Method
+Reference #
+Originating Bank
+Receiving Bank
+ 
+Remittance Details Table 
+Payment Request
+Payable
+Payment Date
+Amount Invoiced
+Gross Amount
+Discount
+Adjustment Amount
+Amount Paid"
+3	Supplier & SPVR Investigation	BESTcode, companyCode, purchaseOrganisation , PO ID, Supplier Invocie ID	"{
+ ""central_block"": true,
+ ""supplier_block"" : {
+   ""companyCodePostingBlock"": false,
+    ""companyCodePaymentBlock"": false,
+    ""purchaseOrganisationPurchasingBlock"": false,
+    ""bankruptcyBlock"": false,
+    ""buyerFurnishedEquipmentBlock"": false,
+    ""courtOrderBlock"": false,
+    ""debitBalanceBlock"": false,
+    ""profileInactive"": true,
+    ""lawsuitPendingBlock"": false,
+    ""paymentRestrictedBlock"": false,
+    ""waitingOnW8W9Block"": false,
+    ""thirdPartyRiskVisibilityBlock"": false
+},
+ ""invoice_block"":{
+  ""companyCodePostingBlock"": false,
+   ""companyCodePaymentBlock"": false,
+   ""purchaseOrganisationPurchasingBlock"": false,
+   ""bankruptcyBlock"": false,
+   ""buyerFurnishedEquipmentBlock"": false,
+   ""courtOrderBlock"": false,
+   ""debitBalanceBlock"": false,
+   ""profileInactive"": true,
+   ""lawsuitPendingBlock"": false,
+   ""paymentRestrictedBlock"": false,
+   ""waitingOnW8W9Block"": false,
+   ""thirdPartyRiskVisibilityBlock"": false
+ }
+}"	"Supplier Block field value and effective block statuses
+
+
+
+ ""central_block"": true
+
+Similar blocks for Supplier and invoice
+ ""companyCodePostingBlock"": false,
+  ""companyCodePaymentBlock"": false,
+  ""purchaseOrganisationPurchasingBlock"": false,
+  ""bankruptcyBlock"": false,
+  ""buyerFurnishedEquipmentBlock"": false,
+  ""courtOrderBlock"": false,
+  ""debitBalanceBlock"": false,
+  ""profileInactive"": true,
+  ""lawsuitPendingBlock"": false,
+  ""paymentRestrictedBlock"": false,
+  ""waitingOnW8W9Block"": false,
+  ""thirdPartyRiskVisibilityBlock"": false
+}"
+ 				
+
+
 git clone --filter=blob:none --depth=1 --sparse -b dev <repo-url> isc-email-processing-new
 cd isc-email-processing-new
 git sparse-checkout set build lambda psc-agentcore sql
