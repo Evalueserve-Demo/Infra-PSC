@@ -26,3 +26,19 @@ GENVARARG value
           -target=aws_lb.frontend_alb
           -target=aws_lb_target_group.frontend_alb
           -target=aws_lb_listener.frontend_alb_http
+
+        GENVARARG: >-
+          -target=aws_vpc_endpoint.kms
+          -target=aws_vpc_endpoint.step_functions
+          -target=aws_vpc_endpoint.lambda
+          -target=aws_kms_key.psc
+          -target=aws_kms_alias.psc
+          -target=aws_secretsmanager_secret.microsoft_graph
+          -target=aws_secretsmanager_secret.psc_app_db
+          -target=aws_s3_bucket.attachments
+          -target=aws_s3_bucket_public_access_block.attachments
+          -target=aws_s3_bucket_ownership_controls.attachments
+          -target=aws_s3_bucket_versioning.attachments
+          -target=aws_s3_bucket_server_side_encryption_configuration.attachments
+          -target=aws_s3_bucket_policy.attachments
+          -target=aws_s3_bucket_lifecycle_configuration.attachments
