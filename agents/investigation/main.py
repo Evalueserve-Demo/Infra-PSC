@@ -413,7 +413,26 @@ def build_mcp_client():
     )
 
 
-def build_agent(tools):
+def memory_session(session_id: str | None, actor_id: str | None = None):
+    """AgentCore Memory for one case, or None so the agent stays stateless.
+
+    Off unless MEMORY_ENABLED is true. It also needs MEMORY_ID (the memory resource) and a session_id,
+    which the invoking Lambda sends as the case ID: a mail with no case has nothing to remember.
+    """
+    if os.getenv("MEMORY_ENABLED", "false").strip().lower() != "true" or not session_id:
+        return None
+    memory_id = os.getenv("MEMORY_ID")
+    if not memory_id:
+        raise RuntimeError("MEMORY_ENABLED is true but MEMORY_ID is not set.")
+    from bedrock_agentcore.memory.integrations.strands.config import AgentCoreMemoryConfig
+    from bedrock_agentcore.memory.integrations.strands.session_manager import AgentCoreMemorySessionManager
+
+    config = AgentCoreMemoryConfig(memory_id=memory_id, session_id=session_id,
+                                   actor_id=actor_id or os.getenv("MEMORY_ACTOR_ID", "investigation-agent"))
+    return AgentCoreMemorySessionManager(config, region_name=os.getenv("AWS_REGION"))
+
+
+def build_agent(tools, session_manager=None):
     """Build the payment agent over tools already loaded from the gateway."""
     from strands import Agent
     from strands.models.bedrock import BedrockModel
@@ -423,6 +442,7 @@ def build_agent(tools):
         model=BedrockModel(model_id=resolve_model_id(), temperature=MODEL_TEMPERATURE),
         system_prompt=PAYMENT_AGENT_PROMPT,
         tools=tools,
+        session_manager=session_manager,
     )
 
 # ======================================================================
@@ -451,7 +471,8 @@ def invoke(payload):
 
     with build_mcp_client() as client:
         tools = client.list_tools_sync()
-        agent = build_agent(tools)
+        session_manager = memory_session(payload.get("session_id"), payload.get("actor_id"))
+        agent = build_agent(tools, session_manager)
         narrative = str(agent(prompt))
 
         result = None
@@ -471,6 +492,7 @@ def invoke(payload):
         "narrative": narrative,
         "tools": [tool.tool_name for tool in tools],
         "model": resolve_model_id(),
+        "memory": session_manager is not None,
         "output_schema": Investigation.model_json_schema(),
     }
     if extraction_error:

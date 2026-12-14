@@ -1032,6 +1032,12 @@ variable "investigation_policy_engine_name" {
 # 350 - AGENTCORE MEMORY VARIABLES
 # =========================================================
 
+variable "investigation_memory_enabled" {
+  description = "Whether the investigation agent keeps session memory per case. Off by default; turning it on also grants the runtime role access to the memory"
+  type        = bool
+  default     = false
+}
+
 variable "investigation_memory_name" {
   description = "Name of the Investigation AgentCore Memory"
   type        = string
@@ -1069,6 +1075,21 @@ variable "investigation_gateway_name" {
   description = "Investigation AgentCore Gateway name"
   type        = string
   default     = "psc-dev-investigation-gateway"
+}
+
+variable "investigation_policy_enabled" {
+  description = "Whether the default policies are created in the policy engine: one permit rule for each gateway tool, so that anything else is refused once the mode is ENFORCE"
+  type        = bool
+  default     = false
+}
+
+variable "investigation_policies" {
+  description = "Extra Cedar policies for the policy engine, by name: { description = \"...\", statement = \"permit(...);\" }"
+  type = map(object({
+    description = string
+    statement   = string
+  }))
+  default = {}
 }
 
 variable "investigation_gateway_policy_mode" {
@@ -1110,6 +1131,18 @@ variable "s4hana_integration_mode" {
   }
 }
 
+variable "s4hana_api_settings" {
+  description = "Settings for the live S/4HANA API, passed to the Lambda as environment variables: API_BASE_URL, the path of each call, API_AUTH and the optional API_PARAM_MAP, API_RESPONSE_KEY, API_DATE_FORMAT"
+  type        = map(string)
+  default     = {}
+}
+
+variable "s4hana_api_secret_arn" {
+  description = "Secrets Manager secret with the S/4HANA API credentials (JSON); empty when the API needs none"
+  type        = string
+  default     = ""
+}
+
 variable "s4hana_tool_timeout" {
   description = "SAP S/4HANA Lambda timeout in seconds"
   type        = number
@@ -1128,6 +1161,34 @@ variable "s4hana_tool_log_retention_days" {
   default     = 30
 }
 
+
+
+# =========================================================
+# 391 - SPVR TOOL VARIABLES
+# =========================================================
+
+variable "spvr_integration_mode" {
+  description = "SPVR integration mode: DISABLED answers from the built-in register, LIVE calls the real API"
+  type        = string
+  default     = "DISABLED"
+
+  validation {
+    condition     = contains(["DISABLED", "LIVE"], var.spvr_integration_mode)
+    error_message = "Use DISABLED or LIVE."
+  }
+}
+
+variable "spvr_api_settings" {
+  description = "Settings for the live SPVR API, passed to the Lambda as environment variables: API_BASE_URL, the path of each call, API_AUTH and the optional API_PARAM_MAP, API_RESPONSE_KEY, API_DATE_FORMAT"
+  type        = map(string)
+  default     = {}
+}
+
+variable "spvr_api_secret_arn" {
+  description = "Secrets Manager secret with the SPVR API credentials (JSON); empty when the API needs none"
+  type        = string
+  default     = ""
+}
 
 
 # =========================================================

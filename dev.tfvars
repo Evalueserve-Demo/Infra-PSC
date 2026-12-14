@@ -408,6 +408,7 @@ investigation_policy_engine_name = "psc_dev_investigation_policy"
 
 investigation_memory_name           = "psc_dev_investigation_memory"
 investigation_memory_retention_days = 30
+investigation_memory_enabled        = false
 
 
 # =========================================================
@@ -416,6 +417,14 @@ investigation_memory_retention_days = 30
 
 investigation_gateway_name        = "psc-dev-investigation-gateway"
 investigation_gateway_policy_mode = "LOG_ONLY"
+investigation_policy_enabled      = false
+# Rules of the client's own, in Cedar, for example one that refuses a call without a purchase order:
+# investigation_policies = {
+#   s4_needs_po = {
+#     description = "Refuse an S/4HANA lookup that names no purchase order"
+#     statement   = "forbid(principal, action, resource) unless { context.input has po_id };"
+#   }
+# }
 s4hana_gateway_target_name        = "s4hana-payment-status"
 
 
@@ -424,9 +433,31 @@ s4hana_gateway_target_name        = "s4hana-payment-status"
 # =========================================================
 
 s4hana_integration_mode        = "DISABLED"
+# For LIVE, fill these in (the paths and names come from the API's documentation):
+# s4hana_api_settings = {
+#   API_BASE_URL = "https://<api gateway>/<s4hana base path>"
+#   API1_PATH    = "/<invoice read path>"
+#   API2_PATH    = "/<payment status path>"
+#   API_AUTH     = "NONE" # or API_KEY, HEADERS or OAUTH
+# }
+# s4hana_api_secret_arn = "<the secret's ARN>"
 s4hana_tool_timeout            = 30
 s4hana_tool_memory_size        = 256
 s4hana_tool_log_retention_days = 30
+
+
+# =========================================================
+# 391 - SPVR TOOL
+# =========================================================
+
+spvr_integration_mode = "DISABLED"
+# For LIVE, fill these in:
+# spvr_api_settings = {
+#   API_BASE_URL = "https://<api gateway>/<spvr base path>"
+#   API3_PATH    = "/<supplier check path>"
+#   API_AUTH     = "NONE" # or API_KEY, HEADERS or OAUTH
+# }
+# spvr_api_secret_arn = "<the secret's ARN>"
 
 
 # =========================================================

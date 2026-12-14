@@ -53,3 +53,44 @@ def test_the_investigation_agent_keeps_the_prompt_the_lambda_records():
 
     assert agent.PAYMENT_AGENT_PROMPT == prompt.PAYMENT_AGENT_PROMPT
     assert agent.INVESTIGATION_OUTPUT_INSTRUCTION == prompt.INVESTIGATION_OUTPUT_INSTRUCTION
+
+
+class TestInvestigationMemory:
+    """AgentCore Memory is off unless MEMORY_ENABLED says so, and then it needs a memory and a case."""
+
+    @pytest.fixture
+    def agent(self, monkeypatch):
+        for name in ("MEMORY_ENABLED", "MEMORY_ID", "MEMORY_ACTOR_ID"):
+            monkeypatch.delenv(name, raising=False)
+        import payment_query_platform.investigation.agent_runtime as runtime
+        return runtime
+
+    def test_it_is_off_by_default(self, agent):
+        assert agent.memory_session("case-1") is None
+
+    def test_a_mail_with_no_case_has_nothing_to_remember(self, agent, monkeypatch):
+        monkeypatch.setenv("MEMORY_ENABLED", "true")
+        monkeypatch.setenv("MEMORY_ID", "mem-1")
+        assert agent.memory_session(None) is None
+
+    def test_switched_on_without_a_memory_is_an_error(self, agent, monkeypatch):
+        monkeypatch.setenv("MEMORY_ENABLED", "true")
+        with pytest.raises(RuntimeError, match="MEMORY_ID"):
+            agent.memory_session("case-1")
+
+    def test_switched_on_it_keeps_one_session_per_case(self, agent, monkeypatch):
+        import bedrock_agentcore.memory.integrations.strands.session_manager as sm
+        made = {}
+
+        class Manager:
+            def __init__(self, config, region_name=None):
+                made["config"], made["region"] = config, region_name
+
+        monkeypatch.setattr(sm, "AgentCoreMemorySessionManager", Manager)
+        monkeypatch.setenv("MEMORY_ENABLED", "TRUE")
+        monkeypatch.setenv("MEMORY_ID", "mem-1")
+        monkeypatch.setenv("AWS_REGION", "us-gov-west-1")
+        assert isinstance(agent.memory_session("case-1"), Manager)
+        config = made["config"]
+        assert (config.memory_id, config.session_id, config.actor_id) == ("mem-1", "case-1", "investigation-agent")
+        assert made["region"] == "us-gov-west-1"

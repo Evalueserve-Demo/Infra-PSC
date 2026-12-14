@@ -176,7 +176,7 @@ def invoke_agent(question: str, case_id: str, session_key: str) -> Dict[str, Any
         response = client.invoke_agent_runtime(
             agentRuntimeArn=os.environ["AGENT_RUNTIME_ARN"],
             runtimeSessionId=f"{SESSION_PREFIX}{session_key}-{uuid.uuid4()}",
-            payload=json.dumps({"prompt": question, "structured": True}).encode(),
+            payload=json.dumps({"prompt": question, "structured": True, "session_id": case_id}).encode(),
         )
         answer = json.loads(response["response"].read().decode("utf-8"))
         schema = answer.pop("output_schema", None)

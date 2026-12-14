@@ -49,10 +49,15 @@ resource "aws_lambda_function" "s4hana_tool" {
   memory_size = var.s4hana_tool_memory_size
 
   environment {
-    variables = {
-      S4HANA_INTEGRATION_MODE = var.s4hana_integration_mode
-      ENVIRONMENT             = var.environment
-    }
+    # DISABLED answers from mock data; LIVE calls the real API, set up by s4hana_api_settings.
+    variables = merge(
+      {
+        S4HANA_INTEGRATION_MODE = var.s4hana_integration_mode
+        ENVIRONMENT             = var.environment
+      },
+      var.s4hana_api_settings,
+      var.s4hana_api_secret_arn == "" ? {} : { API_SECRET_ARN = var.s4hana_api_secret_arn }
+    )
   }
 
   tags = {
@@ -65,6 +70,36 @@ resource "aws_lambda_function" "s4hana_tool" {
     aws_iam_role_policy_attachment.s4hana_tool_baseline,
     aws_cloudwatch_log_group.s4hana_tool
   ]
+}
+
+# ---------------------------------------------------------
+# API CREDENTIALS: read only when a secret is named
+# ---------------------------------------------------------
+
+resource "aws_iam_role_policy" "s4hana_tool_api_secret" {
+  count = var.s4hana_api_secret_arn == "" ? 0 : 1
+
+  name = "s4hana-api-credentials"
+  role = aws_iam_role.s4hana_tool.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+
+    Statement = [
+      {
+        Sid      = "ReadApiCredentials"
+        Effect   = "Allow"
+        Action   = ["secretsmanager:GetSecretValue"]
+        Resource = var.s4hana_api_secret_arn
+      },
+      {
+        Sid      = "DecryptApplicationSecrets"
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt"]
+        Resource = aws_kms_key.psc.arn
+      }
+    ]
+  })
 }
 
 # ---------------------------------------------------------

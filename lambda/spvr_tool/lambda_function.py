@@ -71,6 +71,128 @@ def dispatch(table: dict, event, context):
     return func(**{k: v for k, v in event.items() if k != "tool"})
 
 
+# ===== Live API access =====
+"""Calling the real enterprise API, when the tool runs in LIVE mode.
+
+Everything that differs between environments is a setting, so moving to another environment is a
+change of values, not of code. Settings come from the Lambda's environment:
+
+    API_BASE_URL          the API gateway's base address
+    API1_PATH, API2_PATH  the paths of the S/4HANA calls (API3_PATH for SPVR); API<n>_METHOD is GET or POST
+    API_PARAM_MAP         optional JSON that renames the tool's argument names to the API's, for example
+                          {"po_id": "PurchaseOrder", "supplier_invoice_id": "SupplierInvoice"}
+    API_RESPONSE_KEY      optional: the key the API wraps its answer in, for example "d" or "data"
+    API_DATE_FORMAT       the date format the API returns, defaults to %m/%d/%Y
+    API_AUTH              NONE (the default), API_KEY, HEADERS or OAUTH
+    API_SECRET_ARN        the Secrets Manager secret holding the credentials, as JSON:
+                              API_KEY  {"api_key": "...", "header": "x-api-key"}
+                              HEADERS  {"<header name>": "<value>", ...}   every pair is sent as a header,
+                                       for example X-IBM-Client-Id and X-IBM-Client-Secret
+                              OAUTH    {"token_url": "...", "client_id": "...", "client_secret": "...",
+                                        "scope": "..."}   (scope is optional)
+
+A call that fails comes back as {"error": {"code": ..., "message": ...}}. A 404 has the code NotFound,
+which is an answer ("no such invoice"); any other code means the system could not answer.
+"""
+
+import base64
+import os
+import time
+
+DATE_FORMAT = os.getenv("API_DATE_FORMAT", "%m/%d/%Y")
+
+_secrets = {}
+_token = {"value": None, "expires": 0.0}
+
+
+def _secret() -> dict:
+    arn = os.getenv("API_SECRET_ARN")
+    if not arn:
+        return {}
+    if arn not in _secrets:
+        import boto3
+        _secrets[arn] = json.loads(boto3.client("secretsmanager").get_secret_value(SecretId=arn)["SecretString"])
+    return _secrets[arn]
+
+
+def _oauth_token(secret: dict) -> str:
+    """A bearer token by the client-credentials grant, kept until it is about to expire."""
+    if _token["value"] and time.time() < _token["expires"]:
+        return _token["value"]
+    form = {"grant_type": "client_credentials"}
+    if secret.get("scope"):
+        form["scope"] = secret["scope"]
+    basic = base64.b64encode(f"{secret['client_id']}:{secret['client_secret']}".encode()).decode()
+    request = urllib.request.Request(
+        secret["token_url"], data=urllib.parse.urlencode(form).encode(), method="POST",
+        headers={"Authorization": f"Basic {basic}", "Content-Type": "application/x-www-form-urlencoded"})
+    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        body = json.loads(response.read().decode("utf-8"))
+    _token.update(value=body["access_token"], expires=time.time() + int(body.get("expires_in", 300)) - 30)
+    return _token["value"]
+
+
+def _auth_headers() -> dict:
+    mode = os.getenv("API_AUTH", "NONE").strip().upper()
+    if mode == "NONE":
+        return {}
+    secret = _secret()
+    if mode == "API_KEY":
+        return {secret.get("header", "x-api-key"): secret["api_key"]}
+    if mode == "HEADERS":
+        return {str(name): str(value) for name, value in secret.items()}
+    if mode == "OAUTH":
+        return {"Authorization": f"Bearer {_oauth_token(secret)}"}
+    raise ValueError(f"API_AUTH must be NONE, API_KEY, HEADERS or OAUTH, not {mode!r}")
+
+
+def _error(code: str, message: str) -> dict:
+    return {"error": {"code": code, "message": message}}
+
+
+def _http_error(exc: urllib.error.HTTPError) -> dict:
+    """What the API said about a failed request: its own code and message when it gave them."""
+    try:
+        body = json.loads(exc.read().decode("utf-8"))
+    except Exception:
+        body = {}
+    detail = body.get("error") if isinstance(body.get("error"), dict) else body
+    code = "NotFound" if exc.code == 404 else str(detail.get("code") or exc.code)
+    return _error(code, str(detail.get("message") or exc.reason)[:300])
+
+
+def live_call(path_setting: str, args: dict) -> dict:
+    """One call to the real API: the settings name the path, the arguments go as a query or a body."""
+    base, path = os.getenv("API_BASE_URL", "").rstrip("/"), os.getenv(path_setting, "")
+    if not base or not path:
+        return _error("NotConfigured", f"API_BASE_URL and {path_setting} must be set for LIVE mode.")
+    method = os.getenv(path_setting.replace("_PATH", "_METHOD"), "GET").strip().upper()
+    names = json.loads(os.getenv("API_PARAM_MAP") or "{}")
+    params = {names.get(key, key): value for key, value in args.items()}
+    url, body = f"{base}/{path.lstrip('/')}", None
+    if method == "GET":
+        url += "?" + urllib.parse.urlencode(params)
+    else:
+        body = json.dumps(params).encode()
+    try:
+        headers = {"Accept": "application/json", **({"Content-Type": "application/json"} if body else {}),
+                   **_auth_headers()}
+    except Exception as exc:
+        return _error("AuthFailed", f"{type(exc).__name__}: {exc}")
+    try:
+        request = urllib.request.Request(url, data=body, headers=headers, method=method)
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+            answer = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        return _http_error(exc)
+    except urllib.error.URLError as exc:
+        return _error("Unreachable", f"The API could not be reached: {exc.reason}")
+    except json.JSONDecodeError:
+        return _error("BadResponse", "The API did not return JSON.")
+    key = os.getenv("API_RESPONSE_KEY")
+    return answer[key] if key and isinstance(answer, dict) and key in answer else answer
+
+
 # ===== SPVR handler =====
 """The SPVR supplier register.
 
@@ -84,8 +206,10 @@ The contract takes a best code, a company code and a purchasing organisation.
 The best code is derived here from the vendor code S/4HANA returned, so the
 agent passes the S/4 values straight through.
 
-The API does not exist yet, so the register is held here and every response
-carries source: "mock". Replacing it means rewriting _call_api3 only.
+SPVR_INTEGRATION_MODE decides where the answers come from. DISABLED (the default) uses the register
+held here, and every response carries source: "mock". LIVE calls the real API, set up by the
+settings in the Live API access section, and marks the answers source: "spvr". Only _call_api3
+knows the difference.
 """
 
 
@@ -130,8 +254,28 @@ def best_code_from_vendor(vendor: str) -> str:
     return f"BE{vendor.strip()[-4:]}"
 
 
+def _live() -> bool:
+    return os.getenv("SPVR_INTEGRATION_MODE", "DISABLED").strip().upper() == "LIVE"
+
+
+def _source() -> str:
+    return "spvr" if _live() else "mock"
+
+
+def _failed(raw: dict, system: str) -> dict | None:
+    """What to tell the agent when the system could not answer, as opposed to having no such record."""
+    error = raw.get("error")
+    if isinstance(error, dict) and error.get("code") != "NotFound":
+        return {"error": f"{system} could not answer: {error.get('code')}: {error.get('message')}",
+                "source": _source()}
+    return None
+
+
 def _call_api3(best_code: str, company_code: str, purchase_organisation: str) -> dict:
-    """API 3, supplier and SPVR investigation. The single seam to replace."""
+    """API 3, supplier and SPVR investigation."""
+    if _live():
+        return live_call("API3_PATH", {"best_code": best_code, "company_code": company_code,
+                                       "purchase_organisation": purchase_organisation})
     entry = REGISTER.get((best_code, company_code, purchase_organisation))
     if entry is None:
         return {"error": {"code": "NotFound",
@@ -144,9 +288,11 @@ def spvr_get_supplier_block(vendor: str, company_code: str, purchase_organisatio
     """Is the supplier in SPVR, and is it blocked?"""
     best_code = best_code_from_vendor(vendor)
     raw = _call_api3(best_code, company_code.strip(), purchase_organisation.strip())
+    if failure := _failed(raw, "SPVR"):
+        return failure
     if "error" in raw:
         return {"vendor": vendor, "best_code": best_code, "found": False, "in_spvr": False,
-                "source": "mock", "detail": raw["error"].get("message", "Supplier not found in SPVR.")}
+                "source": _source(), "detail": raw["error"].get("message", "Supplier not found in SPVR.")}
     flags = {name: bool(raw.get(name)) for name in BLOCK_FLAGS}
     return {
         "vendor": vendor,
@@ -156,7 +302,7 @@ def spvr_get_supplier_block(vendor: str, company_code: str, purchase_organisatio
         "blocked": bool(raw.get("block")),
         "active_blocks": [name for name, on in flags.items() if on],
         "flags": flags,
-        "source": "mock",
+        "source": _source(),
     }
 
 

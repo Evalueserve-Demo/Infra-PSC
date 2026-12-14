@@ -161,6 +161,42 @@ resource "aws_iam_role_policy" "investigation_agentcore" {
 }
 
 # ---------------------------------------------------------
+# 7b. MEMORY PERMISSIONS: only when memory is switched on
+# ---------------------------------------------------------
+
+resource "aws_iam_role_policy" "investigation_agentcore_memory" {
+  count = var.investigation_memory_enabled ? 1 : 0
+
+  name = "investigation-agentcore-memory"
+  role = aws_iam_role.investigation_agentcore.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "UseInvestigationMemory"
+        Effect = "Allow"
+        Action = [
+          "bedrock-agentcore:GetMemory",
+          "bedrock-agentcore:CreateEvent",
+          "bedrock-agentcore:GetEvent",
+          "bedrock-agentcore:ListEvents",
+          "bedrock-agentcore:ListSessions",
+          "bedrock-agentcore:RetrieveMemoryRecords"
+        ]
+        Resource = aws_bedrockagentcore_memory.investigation.arn
+      },
+      {
+        Sid      = "UseMemoryKey"
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt", "kms:GenerateDataKey"]
+        Resource = aws_kms_key.psc.arn
+      }
+    ]
+  })
+}
+
+# ---------------------------------------------------------
 # 8. INVESTIGATION AGENTCORE RUNTIME
 # ---------------------------------------------------------
 
@@ -200,6 +236,10 @@ resource "aws_bedrockagentcore_agent_runtime" "investigation" {
     AWS_REGION       = var.aws_region
     BEDROCK_MODEL_ID = var.agent_model_id
     GATEWAY_URL      = aws_bedrockagentcore_gateway.investigation.gateway_url
+
+    # Session memory per case: off unless investigation_memory_enabled is true.
+    MEMORY_ENABLED = tostring(var.investigation_memory_enabled)
+    MEMORY_ID      = aws_bedrockagentcore_memory.investigation.id
   }
 
   depends_on = [

@@ -77,9 +77,15 @@ resource "aws_lambda_function" "spvr_tool" {
   memory_size = 256
 
   environment {
-    variables = {
-      ENVIRONMENT = var.environment
-    }
+    # DISABLED answers from the built-in register; LIVE calls the real API, set up by spvr_api_settings.
+    variables = merge(
+      {
+        SPVR_INTEGRATION_MODE = var.spvr_integration_mode
+        ENVIRONMENT           = var.environment
+      },
+      var.spvr_api_settings,
+      var.spvr_api_secret_arn == "" ? {} : { API_SECRET_ARN = var.spvr_api_secret_arn }
+    )
   }
 
   tags = {
@@ -92,6 +98,36 @@ resource "aws_lambda_function" "spvr_tool" {
     aws_iam_role_policy_attachment.spvr_tool_baseline,
     aws_cloudwatch_log_group.spvr_tool
   ]
+}
+
+# ---------------------------------------------------------
+# API CREDENTIALS: read only when a secret is named
+# ---------------------------------------------------------
+
+resource "aws_iam_role_policy" "spvr_tool_api_secret" {
+  count = var.spvr_api_secret_arn == "" ? 0 : 1
+
+  name = "spvr-api-credentials"
+  role = aws_iam_role.spvr_tool.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+
+    Statement = [
+      {
+        Sid      = "ReadApiCredentials"
+        Effect   = "Allow"
+        Action   = ["secretsmanager:GetSecretValue"]
+        Resource = var.spvr_api_secret_arn
+      },
+      {
+        Sid      = "DecryptApplicationSecrets"
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt"]
+        Resource = aws_kms_key.psc.arn
+      }
+    ]
+  })
 }
 
 # ---------------------------------------------------------
